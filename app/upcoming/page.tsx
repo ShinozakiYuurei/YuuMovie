@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { getUpcomingGroupsByMonth, getMeta } from '@/lib/data';
+import { getUpcomingGroupsByMonth } from '@/lib/data';
 import { MovieGroupCard } from '@/components/MovieGroupCard';
 import { formatMonth } from '@/lib/format';
 import { socialCard } from '@/lib/og';
@@ -25,24 +25,21 @@ export const metadata: Metadata = {
  */
 export default function UpcomingPage() {
   const months = getUpcomingGroupsByMonth();
-  const meta = getMeta();
   const total = months.reduce((n, m) => n + m.groups.length, 0);
 
   return (
     <>
-      <section className="mb-7">
-        <h1 className="text-3xl font-bold tracking-tight">
-          即將<span className="hkm-grad-text">上映</span>
-        </h1>
-        <p className="mt-2 text-sm text-fg-muted">
+      <section className="mb-6">
+        <h1 className="hkm-page-title">即將上映</h1>
+        <p className="hkm-page-lead">
           共 {total} 部電影，按月歸類，月內按上映日期排列。
         </p>
       </section>
 
       {months.map((m) => (
         <section key={m.month} className="mb-9">
-          <div className="mb-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-hairline pb-2.5">
-            <h2 className="text-lg font-semibold tracking-tight text-fg">
+          <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-hairline pb-2">
+            <h2 className="hkm-section-title">
               {m.month === '未定' ? '上映日期未定' : formatMonth(m.month)}
             </h2>
             <span className="ml-auto text-xs text-fg-dim">{m.groups.length} 部</span>

@@ -113,10 +113,10 @@ export function CinemaShowtimes({ days }: { days: CinemaShowtimeDay[] }) {
               type="button"
               aria-pressed={on}
               onClick={() => setPickedDate(date)}
-              className={`flex w-[76px] shrink-0 flex-col items-center rounded-xl border px-2 py-2 transition ${
+              className={`hkm-date-chip flex w-[76px] shrink-0 flex-col items-center rounded-xl border px-2 py-2 ${
                 on
-                  ? 'border-fg bg-fg text-canvas shadow-[0_8px_24px_-14px_var(--hkm-active-pill-glow)]'
-                  : 'border-hairline-strong bg-veil text-fg-soft hover:border-hairline-strong hover:bg-veil-strong hover:text-fg'
+                  ? 'border-[var(--hkm-action)] bg-[var(--hkm-action)] text-[var(--hkm-action-fg)]'
+                  : 'border-hairline-strong bg-veil text-fg-soft hover:bg-veil-strong hover:text-fg'
               }`}
             >
               <span className="tabular-nums text-sm font-bold leading-tight">
@@ -138,14 +138,14 @@ export function CinemaShowtimes({ days }: { days: CinemaShowtimeDay[] }) {
       </div>
 
       {/* 當日標題：寫明是哪一天、共幾場，與場次頁的第二層同構 */}
-      <h2 className="mt-5 mb-3.5 flex items-baseline gap-2 border-b border-hairline pb-2.5 text-lg font-semibold tracking-tight">
+      <h2 className="mt-4 mb-3 flex items-baseline gap-2 border-b border-hairline pb-2 text-base font-semibold tracking-tight sm:text-lg">
         {formatDate(active.date)}
         <span className="text-xs font-normal text-fg-dim">{dayShows} 場</span>
       </h2>
 
       <div className="space-y-3.5">
         {active.movies.map((m) => (
-          <div key={m.movieId} className="hkm-panel rounded-2xl p-3.5">
+          <div key={m.movieId} className="hkm-panel rounded-xl p-3.5">
             <div className="mb-2.5 flex items-center gap-2.5">
               {m.poster && (
                 /*
@@ -185,7 +185,7 @@ export function CinemaShowtimes({ days }: { days: CinemaShowtimeDay[] }) {
                   target="_blank"
                   rel="noopener noreferrer nofollow"
                   title={`${s.houseName} $${s.price ?? '?'}${s.seats != null ? ` · 餘 ${s.seats}` : ''}`}
-                  className="rounded-xl border border-hairline bg-veil px-2.5 py-1 text-center transition hover:border-accent/60 hover:bg-accent/12"
+                  className="hkm-cinema-show rounded-lg border border-hairline bg-veil px-2.5 py-1.5 text-center transition hover:border-hairline-strong hover:bg-veil-strong"
                 >
                   <span className="text-sm font-bold text-fg">{formatTime(s.startAt)}</span>
                   <span className="ml-2 text-[10px] text-fg-muted">

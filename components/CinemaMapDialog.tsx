@@ -222,14 +222,14 @@ export function CinemaMapDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--hkm-scrim)] p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--hkm-scrim)] p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`${name} 地圖`}
       onClick={onClose}
     >
       <div
-        className="hkm-panel flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl"
+        className="hkm-panel flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 標題列 */}
@@ -242,7 +242,7 @@ export function CinemaMapDialog({
             type="button"
             onClick={onClose}
             aria-label="關閉"
-            className="shrink-0 rounded-full border border-hairline-strong px-2.5 py-1 text-xs text-fg-soft transition hover:border-accent/50 hover:text-fg"
+            className="hkm-btn-quiet shrink-0"
           >
             關閉
           </button>
@@ -282,12 +282,12 @@ export function CinemaMapDialog({
           <div ref={boxRef} className="hkm-map-canvas absolute inset-0" />
 
           {state === 'loading' && (
-            <div className="pointer-events-none absolute left-1/2 top-3 z-[500] -translate-x-1/2 rounded-full border border-hairline bg-[var(--hkm-panel)]/90 px-3 py-1.5 text-sm text-fg-muted shadow-lg backdrop-blur-md">
+            <div className="pointer-events-none absolute left-1/2 top-3 z-[500] -translate-x-1/2 rounded-full border border-hairline bg-[var(--hkm-panel)]/90 px-3 py-1.5 text-sm text-fg-muted shadow-lg ">
               地圖載入中…
             </div>
           )}
           {missingTileCount > 0 && (
-            <div className="absolute left-1/2 top-3 z-[500] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-hairline bg-[var(--hkm-panel)]/90 px-3 py-1.5 text-xs text-fg-soft shadow-lg backdrop-blur-md" role="status">
+            <div className="absolute left-1/2 top-3 z-[500] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-hairline bg-[var(--hkm-panel)]/90 px-3 py-1.5 text-xs text-fg-soft shadow-lg " role="status">
               <span>部分地圖未載入</span>
               <button type="button" className="font-semibold text-accent" onClick={() => retryTilesRef.current?.()}>
                 重試
@@ -316,7 +316,7 @@ export function CinemaMapDialog({
                 href={amapUrl(gcjCoord[0], gcjCoord[1])}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hkm-btn-ghost rounded-full px-3.5 py-1.5 text-xs"
+                className="hkm-btn-ghost rounded-lg px-3 py-1.5 text-xs"
               >
                 在高德地圖開啟 ↗
               </a>
@@ -330,7 +330,7 @@ export function CinemaMapDialog({
                 href={googleMapsUrl(coord[0], coord[1])}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hkm-btn-ghost rounded-full px-3.5 py-1.5 text-xs"
+                className="hkm-btn-ghost rounded-lg px-3 py-1.5 text-xs"
               >
                 在 Google 地圖開啟 ↗
               </a>

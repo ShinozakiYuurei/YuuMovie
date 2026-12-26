@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
-import { getShowingGroups, getMeta } from '@/lib/data';
+import { getShowingGroups } from '@/lib/data';
 import { MovieGroupCard } from '@/components/MovieGroupCard';
 import { socialCard } from '@/lib/og';
 
-// 动态渲染：数据运行时读取
+// 靜態匯出：以構建時的未開映場次計算上映清單。
 
 export const metadata: Metadata = {
   title: '全部上映中電影',
@@ -29,19 +29,17 @@ export const metadata: Metadata = {
  */
 export default function ShowingAllPage() {
   const groups = getShowingGroups();
-  const meta = getMeta();
+  const showCount = groups.reduce((total, group) => total + group.totalShows, 0);
 
   return (
     <>
-      <section className="mb-7">
-        <h1 className="text-3xl font-bold tracking-tight">
-          全部<span className="hkm-grad-text">上映中</span>
-        </h1>
-        <p className="mt-2 text-sm text-fg-muted">
-          共 {groups.length} 部電影，按場次多寡排列。含僅放一两場的藝術影院、影展及特典長尾。
+      <section className="mb-6">
+        <h1 className="hkm-page-title">全部上映中</h1>
+        <p className="hkm-page-lead">
+          共 {groups.length} 部電影，按場次多寡排列。藝術戲院、影展及特典放映即使只有一兩場，也會列出。
         </p>
         <p className="mt-1 text-xs text-fg-dim">
-          資料來源共 {meta.counts.movies} 部電影 / {meta.counts.shows} 場次
+          上映清單內尚未開映的場次：{showCount} 場。統計時間見頁尾。
         </p>
       </section>
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatDate, formatDateShort, relativeDay, weekdayShort } from '@/lib/format';
 import { seatLevel, SEAT_STYLE, SEAT_NONE_STYLE } from '@/lib/seat';
 import { fromCompact } from '@/lib/compact';
@@ -94,12 +94,9 @@ function LayerHeader({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+    <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <h3 className="flex items-center gap-2 text-base font-semibold tracking-tight text-fg">
-        <span
-          aria-hidden
-          className="inline-block h-4 w-[3px] rounded-full bg-gradient-to-b from-accent-soft to-accent2"
-        />
+        <span aria-hidden className="hkm-accent-bar" />
         {title}
       </h3>
       {hint && <span className="text-xs text-fg-muted">{hint}</span>}
@@ -170,10 +167,19 @@ function SeatLegend() {
  *   原先固定 104px 在手机上会剩一段死白（3 张占 328px，容器 329px，
  *   第 4 张放不下就换行，行尾留空）—— 这正是用户说的「很别扭」。
  */
-function ShowtimeCard({ row }: { row: ShowRow }) {
+function ShowtimeCard({
+  row,
+  selected,
+  onSelect,
+}: {
+  row: ShowRow;
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
   const lv = seatLevel(row.remainRate, row.soldOut);
   const st = lv ? SEAT_STYLE[lv] : null;
   const pct = row.remainRate == null ? null : Math.round(row.remainRate * 100);
+  const soldout = lv === 'soldout';
 
   // 仅供屏幕阅读器：完整场次信息（不产生悬停弹窗）
   const label = [
@@ -184,17 +190,19 @@ function ShowtimeCard({ row }: { row: ShowRow }) {
     row.versionLabel,
     row.price != null ? `$${row.price}` : null,
     pct != null ? `餘 ${pct}%` : null,
+    selected ? '已選取' : null,
   ]
     .filter(Boolean)
     .join(' · ');
 
   return (
-    <a
-      href={row.bookingUrl}
-      target="_blank"
-      rel="noopener noreferrer nofollow"
+    <button
+      type="button"
+      disabled={soldout}
+      aria-pressed={selected}
       aria-label={label}
-      className="flex w-full flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition hover:brightness-125 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      onClick={() => onSelect(row.id)}
+      className="hkm-show-card flex w-full flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       style={
         st
           ? { backgroundColor: st.bg, borderColor: st.border, color: st.text }
@@ -206,13 +214,21 @@ function ShowtimeCard({ row }: { row: ShowRow }) {
       }
     >
       <span className="tabular-nums text-base font-bold leading-tight">
-        {lv === 'soldout' ? '滿座' : row.time}
+        {soldout ? '滿座' : row.time}
       </span>
-      <span className="mt-1 w-full truncate text-xs leading-tight opacity-95">
+      <span className="w-full truncate text-xs leading-tight opacity-95">
         {row.versionText}
       </span>
-      <span className="tabular-nums text-xs leading-tight opacity-90">${row.price ?? '—'}</span>
-    </a>
+      <span className="flex w-full items-baseline justify-center gap-1.5 whitespace-nowrap text-[11px] leading-tight opacity-90">
+        <span className="tabular-nums font-semibold">${row.price ?? '—'}</span>
+        <span className="opacity-60" aria-hidden>
+          ·
+        </span>
+        <span className="tabular-nums">
+          {soldout ? '滿座' : pct != null ? `餘 ${pct}%` : '餘座 —'}
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -220,9 +236,11 @@ export function ShowtimeExplorer({
   compact,
   facets,
   now,
+  slug,
 }: {
   compact: CompactRows;
   facets: Facets;
+  slug: string;
   /**
    * 「當前時間」（epoch ms）；null = 尚未掛載（一律保留，保證 hydration 一致）
    *
@@ -278,6 +296,57 @@ export function ShowtimeExplorer({
   const [sortRules, setSortRules] = useState<SortRule[]>([{ key: 'time', dir: 'asc' }]);
   /** 用户点选的日期；null = 尚未选（跟随筛选结果的第一天） */
   const [pickedDate, setPickedDate] = useState<string | null>(null);
+  /** 已選場次（點擊場次卡選取，確認欄再前往院線購票） */
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** 手機版篩選預設收合為一行，點擊展開（桌面版維持展開） */
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  /** sessionStorage 還原完成前不寫回，避免蓋掉「返回恢復選擇」的紀錄 */
+  const [hydrated, setHydrated] = useState(false);
+  const storageKey = `hkm-showtime:${slug}`;
+
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(storageKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as {
+          sel?: Partial<Record<FilterDim, string[]>>;
+          sortRules?: SortRule[];
+          pickedDate?: string | null;
+          selectedId?: string | null;
+        };
+        if (saved.sel && typeof saved.sel === 'object') {
+          setSel((cur) => ({
+            sources: Array.isArray(saved.sel?.sources) ? saved.sel!.sources! : cur.sources,
+            versions: Array.isArray(saved.sel?.versions) ? saved.sel!.versions! : cur.versions,
+            languages: Array.isArray(saved.sel?.languages) ? saved.sel!.languages! : cur.languages,
+            regions: Array.isArray(saved.sel?.regions) ? saved.sel!.regions! : cur.regions,
+            districts: Array.isArray(saved.sel?.districts) ? saved.sel!.districts! : cur.districts,
+            payments: Array.isArray(saved.sel?.payments) ? saved.sel!.payments! : cur.payments,
+          }));
+        }
+        if (Array.isArray(saved.sortRules) && saved.sortRules.length > 0) {
+          setSortRules(saved.sortRules);
+        }
+        if (typeof saved.pickedDate === 'string') setPickedDate(saved.pickedDate);
+        if (typeof saved.selectedId === 'string') setSelectedId(saved.selectedId);
+      }
+    } catch {
+      /* 私隱模式或損壞紀錄：忽略，回到預設 */
+    }
+    setHydrated(true);
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.sessionStorage.setItem(
+        storageKey,
+        JSON.stringify({ sel, sortRules, pickedDate, selectedId })
+      );
+    } catch {
+      /* 無法寫入時不影響操作 */
+    }
+  }, [hydrated, storageKey, sel, sortRules, pickedDate, selectedId]);
 
   const setDim = (dim: FilterDim) => (next: string[]) => {
     setSel((current) => {
@@ -412,6 +481,64 @@ export function ShowtimeExplorer({
   /** 彈層要顯示的戲院（從已展平的行裡現查，避免額外狀態） */
   const mapCinema = mapCinemaId ? rows.find((r) => r.cinemaId === mapCinemaId) : undefined;
 
+  /**
+   * 已選場次：必須仍在「目前篩選結果＋目前選中日期」的可見場次內，
+   * 並沿用真實場次行（真實購票連結與手續費）。
+   * 切換日期或篩選令選中場次不可見時，selectedRow 自然變 null，
+   * 由下方 effect 清除舊選擇與 sessionStorage，避免殘留舊購票連結。
+   */
+  const selectedRow = selectedId
+    ? ([...(activeByCinema?.values() ?? [])]
+        .flat()
+        .find(
+          (r) =>
+            r.id === selectedId &&
+            seatLevel(r.remainRate, r.soldOut) !== 'soldout'
+        ) ?? null)
+    : null;
+  const toggleSelect = (id: string) =>
+    setSelectedId((prev) => (prev === id ? null : id));
+
+  /** 選中場次因切換日期／篩選而不可見時，立即清除選擇（persist effect 會同步清空紀錄） */
+  useEffect(() => {
+    if (!hydrated) return;
+    if (selectedId && !selectedRow) setSelectedId(null);
+  }, [hydrated, selectedId, selectedRow]);
+
+  /**
+   * 選取後把場次卡移到「頂欄下緣～確認欄上緣」的可視區內，
+   * 避免固定確認欄遮住剛選中的場次，或卡片藏在頂欄下方。
+   */
+  useEffect(() => {
+    if (!selectedRow) return;
+    const timer = window.setTimeout(() => {
+      const card = document.querySelector<HTMLElement>('.hkm-show-card[aria-pressed="true"]');
+      if (!card) return;
+      const headerEl = document.querySelector<HTMLElement>('.hkm-glass-bar');
+      const bar = document.querySelector<HTMLElement>('.hkm-confirm-bar');
+      const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 56;
+      const barTop = bar ? bar.getBoundingClientRect().top : window.innerHeight;
+      const rect = card.getBoundingClientRect();
+      // 桌面 sticky 篩選條固定在頂欄下方：預留其高度，避免選中卡被 sticky 條遮住
+      const stickyPanel =
+        window.matchMedia('(min-width: 640px)').matches
+          ? document.querySelector<HTMLElement>('.hkm-panel-sticky')
+          : null;
+      const stickyReserve = stickyPanel ? stickyPanel.getBoundingClientRect().height : 0;
+      const topLimit = headerBottom + stickyReserve + 16;
+      const bottomLimit = barTop - 16;
+      let delta = 0;
+      if (rect.bottom > bottomLimit) delta = rect.bottom - bottomLimit;
+      else if (rect.top < topLimit) delta = rect.top - topLimit;
+      if (delta !== 0) {
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollBy({ top: delta, behavior: reduce ? 'auto' : 'smooth' });
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [selectedRow?.id]);
+
+
   const clearAll = () => {
     setSel({ sources: [], versions: [], languages: [], regions: [], districts: [], payments: [] });
     setSortRules([{ key: 'time', dir: 'asc' }]);
@@ -423,7 +550,7 @@ export function ShowtimeExplorer({
     : 0;
 
   return (
-    <div>
+    <div className="flex flex-col">
       {/*
        * ============ 第一層：篩選 ============
        *
@@ -448,70 +575,96 @@ export function ShowtimeExplorer({
        *
        */}
       <section
-        className="hkm-panel-sticky rounded-2xl p-4 sm:sticky sm:z-40"
+        className="hkm-panel-sticky order-2 mt-4 rounded-xl p-3 sm:sticky sm:z-40 sm:mt-4 sm:p-4"
         style={{ top: 'var(--hkm-header-h)' }}
       >
-        <LayerHeader title="篩選">
-          <span className="tabular-nums text-xs text-fg-soft">
-            {sorted.length} / {rows.length} 場
-          </span>
+        {/* 手機：預設收合為一行，點擊展開全部篩選、排序與餘座圖例 */}
+        <div className="flex items-center gap-2 sm:hidden">
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((v) => !v)}
+            aria-expanded={filtersOpen}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-hairline-strong bg-veil px-3 py-2 text-left text-xs text-fg-soft transition hover:bg-veil-strong"
+          >
+            <span className="shrink-0 font-semibold text-fg">篩選</span>
+            <span className="truncate">
+              {activeFilters > 0 ? `${activeFilters} 項已選` : '全部場次'}
+            </span>
+            <span className="ml-auto shrink-0 tabular-nums text-fg-dim">
+              {sorted.length}/{rows.length} 場
+            </span>
+            <span className="shrink-0 text-fg-muted" aria-hidden>
+              {filtersOpen ? '▴' : '▾'}
+            </span>
+          </button>
           {activeFilters > 0 && (
             <button
               type="button"
               onClick={clearAll}
-              className="rounded-full border border-hairline-strong px-3 py-1 text-xs text-fg-soft transition hover:border-accent/50 hover:text-fg"
+              className="shrink-0 rounded-xl border border-hairline-strong px-2.5 py-2 text-xs text-fg-soft"
             >
-              清除全部
+              清除
             </button>
           )}
-        </LayerHeader>
-
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-          <FilterDropdown placeholder={FILTER_LABELS.sources} options={facets.sources} selected={sel.sources} onChange={setDim('sources')} />
-          <FilterDropdown placeholder={FILTER_LABELS.versions} options={facets.versions} selected={sel.versions} onChange={setDim('versions')} />
-          <FilterDropdown placeholder={FILTER_LABELS.languages} options={facets.languages} selected={sel.languages} onChange={setDim('languages')} />
-          <FilterDropdown placeholder={FILTER_LABELS.regions} options={facets.regions} selected={sel.regions} onChange={setDim('regions')} />
-          <FilterDropdown placeholder={FILTER_LABELS.districts} options={districtOptions} selected={sel.districts} onChange={setDim('districts')} />
-          {facets.payments.length > 0 && (
-            <FilterDropdown placeholder={FILTER_LABELS.payments} options={facets.payments} selected={sel.payments} onChange={setDim('payments')} />
-          )}
         </div>
 
-        {/* 排序（可多键叠加） */}
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
-          <span className="text-xs text-fg-muted">排序</span>
-          {(['time', 'price', 'remain'] as const).map((k) => {
-            const i = sortRules.findIndex((r) => r.key === k);
-            const on = i >= 0;
-            return (
+        <div className="hidden sm:block">
+          <LayerHeader title="篩選">
+            <span className="tabular-nums text-xs text-fg-soft">
+              {sorted.length} / {rows.length} 場
+            </span>
+            {activeFilters > 0 && (
               <button
-                key={k}
                 type="button"
-                onClick={() => toggleSort(k)}
-                title={on ? '點擊切換方向，再點移除' : '加入排序'}
-                className={`flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition ${
-                  on
-                    ? 'border-accent/60 bg-accent/15 text-fg'
-                    : 'border-hairline-strong bg-veil text-fg-soft hover:bg-veil-strong hover:text-fg'
-                }`}
+                onClick={clearAll}
+                className="rounded-full border border-hairline-strong px-3 py-1 text-xs text-fg-soft transition hover:border-accent/50 hover:text-fg"
               >
-                {/*
-                 * ★ 2026-09-19 去掉优先级序号（原为 {i + 1}）：
-                 *   用户明确要求不显示。
-                 *
-                 *   多键排序的先后顺序仍由 sortRules 数组顺序决定（逻辑未变），
-                 *   只是不再把序号画到按钮上。方向箭头 ↑↓ 保留 —— 那表达的是
-                 *   「升序/降序」，与「第几个排序键」是两回事，删了会丢失信息。
-                 */}
-                {SORT_LABEL[k]}
-                {on && <span className="text-[10px]">{sortRules[i].dir === 'asc' ? '↑' : '↓'}</span>}
+                清除全部
               </button>
-            );
-          })}
+            )}
+          </LayerHeader>
         </div>
 
-        <div className="mt-2 sm:mt-3">
-          <SeatLegend />
+        <div className={`${filtersOpen ? 'block' : 'hidden'} mt-3 sm:mt-0 sm:block`}>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+            <FilterDropdown placeholder={FILTER_LABELS.sources} options={facets.sources} selected={sel.sources} onChange={setDim('sources')} />
+            <FilterDropdown placeholder={FILTER_LABELS.versions} options={facets.versions} selected={sel.versions} onChange={setDim('versions')} />
+            <FilterDropdown placeholder={FILTER_LABELS.languages} options={facets.languages} selected={sel.languages} onChange={setDim('languages')} />
+            <FilterDropdown placeholder={FILTER_LABELS.regions} options={facets.regions} selected={sel.regions} onChange={setDim('regions')} />
+            <FilterDropdown placeholder={FILTER_LABELS.districts} options={districtOptions} selected={sel.districts} onChange={setDim('districts')} />
+            {facets.payments.length > 0 && (
+              <FilterDropdown placeholder={FILTER_LABELS.payments} options={facets.payments} selected={sel.payments} onChange={setDim('payments')} />
+            )}
+          </div>
+
+          {/* 排序（可多键叠加） */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
+            <span className="text-xs text-fg-muted">排序</span>
+            {(['time', 'price', 'remain'] as const).map((k) => {
+              const i = sortRules.findIndex((r) => r.key === k);
+              const on = i >= 0;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => toggleSort(k)}
+                  title={on ? '點擊切換方向，再點移除' : '加入排序'}
+                  className={`flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition ${
+                    on
+                      ? 'border-[var(--hkm-action)] bg-[var(--hkm-veil-strong)] text-fg'
+                      : 'border-hairline-strong bg-veil text-fg-soft hover:bg-veil-strong hover:text-fg'
+                  }`}
+                >
+                  {SORT_LABEL[k]}
+                  {on && <span className="text-[10px]">{sortRules[i].dir === 'asc' ? '↑' : '↓'}</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2 sm:mt-3">
+            <SeatLegend />
+          </div>
         </div>
       </section>
 
@@ -525,13 +678,13 @@ export function ShowtimeExplorer({
          *   一種文案，但實時剔除讓 rows 也可能變空 —— 那時說「不符合篩選條件」
          *   是錯的（用戶根本沒篩），會讓人以為是自己點錯了什麼。
          */
-        <p className="hkm-panel mt-6 rounded-2xl py-16 text-center text-base text-fg-soft">
+        <p className="hkm-panel order-3 mt-6 rounded-2xl py-16 text-center text-base text-fg-soft">
           {rows.length === 0 ? '暫無場次資料' : '沒有符合篩選條件的場次'}
         </p>
       ) : (
         <>
           {/* ============ 第二層：日期 ============ */}
-          <section className="mt-8">
+          <section className="order-1 mt-0">
             <LayerHeader
               title="日期"
               hint={`共 ${days.length} 個放映日`}
@@ -552,10 +705,10 @@ export function ShowtimeExplorer({
                     type="button"
                     aria-pressed={on}
                     onClick={() => setPickedDate(d)}
-                    className={`flex w-[76px] shrink-0 flex-col items-center rounded-xl border px-2 py-2 transition ${
+                    className={`hkm-date-chip flex w-[76px] shrink-0 flex-col items-center rounded-xl border px-2 py-2 ${
                       on
-                        ? 'border-fg bg-fg text-canvas shadow-[0_8px_24px_-14px_var(--hkm-active-pill-glow)]'
-                        : 'border-hairline-strong bg-veil text-fg-soft hover:border-hairline-strong hover:bg-veil-strong hover:text-fg'
+                        ? 'border-[var(--hkm-action)] bg-[var(--hkm-action)] text-[var(--hkm-action-fg)]'
+                        : 'border-hairline-strong bg-veil text-fg-soft hover:bg-veil-strong hover:text-fg'
                     }`}
                   >
                     <span className="tabular-nums text-sm font-bold leading-tight">
@@ -585,7 +738,7 @@ export function ShowtimeExplorer({
           </section>
 
           {/* ============ 第三層：場次 ============ */}
-          <section className="mt-7">
+          <section className="order-3 mt-5">
             <LayerHeader
               title="場次"
               hint={`${formatDate(activeDate!)}　${dayCount} 場 · ${activeByCinema!.size} 間戲院`}
@@ -660,7 +813,12 @@ export function ShowtimeExplorer({
                      */}
                     <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-2">
                       {list.map((r) => (
-                        <ShowtimeCard key={r.id} row={r} />
+                        <ShowtimeCard
+                          key={r.id}
+                          row={r}
+                          selected={selectedRow?.id === r.id}
+                          onSelect={toggleSelect}
+                        />
                       ))}
                     </div>
                   </div>
@@ -668,6 +826,68 @@ export function ShowtimeExplorer({
               })}
             </div>
           </section>
+        </>
+      )}
+
+      {selectedRow && (
+        <>
+          {/* 已選場次確認欄：固定在視口底部，手機亦易按 */}
+          <div
+            className="hkm-confirm-bar p-3 sm:p-4"
+            role="region"
+            aria-label="已選場次確認"
+            aria-live="polite"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-fg-dim">已選場次</p>
+                <p className="mt-0.5 text-sm font-bold leading-snug text-fg">
+                  {formatDate(selectedRow.date)} {selectedRow.time} · {selectedRow.cinemaName}
+                </p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
+                  <span>{selectedRow.versionText}</span>
+                  {selectedRow.houseName && <span>· {selectedRow.houseName}</span>}
+                  <span className="font-semibold text-fg">${selectedRow.price ?? '—'}</span>
+                  <span className="tabular-nums">
+                    {selectedRow.remainRate != null
+                      ? `餘 ${Math.round(selectedRow.remainRate * 100)}%`
+                      : ''}
+                  </span>
+                </p>
+                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
+                  <FeeLine amount={selectedRow.cinemaFee} note={selectedRow.cinemaFeeNote} />
+                  {selectedRow.cinemaFeeIncluded && selectedRow.cinemaFee >= 0 && (
+                    <span>（已含於票價）</span>
+                  )}
+                  <span className="text-fg-dim">· 另開新視窗前往院線官方購票</span>
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(null)}
+                  className="rounded-xl border border-hairline-strong px-3 py-2.5 text-xs font-medium text-fg-soft transition hover:bg-veil-strong hover:text-fg"
+                >
+                  取消選擇
+                </button>
+                {selectedRow.bookingUrl ? (
+                  <a
+                    href={selectedRow.bookingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="hkm-confirm-cta flex-1 px-4 py-2.5 text-center text-sm sm:flex-none"
+                  >
+                    前往{selectedRow.sourceLabel}購票 ↗
+                  </a>
+                ) : (
+                  <span className="hkm-confirm-cta flex-1 px-4 py-2.5 text-center text-sm opacity-70 sm:flex-none">
+                    院線暫未提供網上購票
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="order-last h-44 sm:h-28" aria-hidden />
         </>
       )}
 

@@ -6,7 +6,7 @@ import './globals.css';
 //   scripts/slice-cjk-font.mjs 按站内用字切成 4 片，带 unicode-range，
 //   浏览器只下载本页文字真正用到的片。规则文件：app/fonts/noto-sans-hk.css
 import './fonts/noto-sans-hk.css';
-import { getMeta, getShowingGroups, getUpcomingGroups, SOURCE_LABEL } from '@/lib/data';
+import { getMeta, SOURCE_LABEL } from '@/lib/data';
 import type { Source } from '@/lib/types';
 import { NavLinks } from '@/components/NavLinks';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -55,13 +55,11 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
 const THEME_SCRIPT = `(function(){try{
 var t=localStorage.getItem('hkm-theme');
 if(t==='light')t='pink';
-if(t!=='dark'&&t!=='pink'){
-t=window.matchMedia('(prefers-color-scheme: light)').matches?'pink':'dark';
-}
+if(t!=='dark'&&t!=='pink')t='pink';
 document.documentElement.dataset.theme=t;
-if(t==='dark')document.documentElement.classList.add('dark');
+document.documentElement.classList.toggle('dark',t==='dark');
 var m=document.querySelector('meta[name="theme-color"]');
-if(m)m.setAttribute('content',t==='dark'?'#111113':'#fff0f6');
+if(m)m.setAttribute('content',t==='dark'?'#111113':'#FCEEF3');
 }catch(e){}})();`;
 
 export const metadata: Metadata = {
@@ -91,16 +89,17 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const meta = getMeta();
-  const movieCount = getShowingGroups().length + getUpcomingGroups().length;
-  const updated = new Intl.DateTimeFormat('zh-HK', {
+  const dateFormat = new Intl.DateTimeFormat('zh-HK', {
     timeZone: 'Asia/Hong_Kong',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    second: '2-digit',
     hourCycle: 'h23',
-  }).format(new Date(meta.lastUpdated));
+  });
+  const updated = Number.isFinite(Date.parse(meta.lastUpdated)) ? dateFormat.format(new Date(meta.lastUpdated)) : '未提供';
   const year = new Date().getFullYear();
   return (
     <html
@@ -119,7 +118,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
          * 內容與理由見上方 THEME_SCRIPT 的註釋。
          */}
         {/* 行動端瀏覽器網址列顏色；緊接著由同步啟動腳本按主題更新。 */}
-        <meta name="theme-color" content="#111113" />
+        <meta name="theme-color" content="#FCEEF3" />
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-screen">
@@ -167,8 +166,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
            *     · 导航项在手机上缩到 text-xs、px-2（见 NavLinks.tsx）
            *   这样 390px 下 logo + 三个导航项 + 切换钮刚好排得下。
            */}
-          <div className="mx-auto flex h-full max-w-6xl flex-nowrap items-center gap-2 px-4 sm:gap-6">
-            <Link href="/" className="shrink-0 text-lg font-bold tracking-tight">
+          <div className="mx-auto flex h-full max-w-6xl flex-nowrap items-center gap-1 px-2.5 sm:gap-6 sm:px-4">
+            <Link href="/" className="hkm-brand shrink-0 text-base font-bold tracking-tight sm:text-lg">
               Yuu<span className="hkm-brand-accent">Movie</span>
             </Link>
             {/*
@@ -190,7 +189,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
              *   那樣導航會被推成「右對齊」，中間空出一大塊，
              *   而 logo 與導航之間本來應該是緊湊的一組。
              */}
-            <div className="ml-auto shrink-0">
+            <div className="ml-auto shrink-0 pl-1 sm:pl-0">
               <ThemeToggle />
             </div>
           </div>
@@ -290,10 +289,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     ))}
                   </li>
                   <li>
-                    收錄：{movieCount} 部電影 · {meta.counts.cinemas} 間戲院 ·{' '}
+                    收錄：{meta.counts.movies} 部電影 · {meta.counts.cinemas} 間戲院 ·{' '}
                     {meta.counts.shows} 場次
                   </li>
-                  <li>最後更新：{updated}</li>
+                  <li>
+                    資料擷取：{updated}（香港時間）
+                    <br />場次按統計時仍未開映計算，詳情頁會按查看時間更新。
+                  </li>
                 </ul>
               </div>
             </div>

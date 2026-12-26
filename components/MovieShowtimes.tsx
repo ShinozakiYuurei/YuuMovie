@@ -38,9 +38,11 @@ import type { Facets } from '@/lib/data';
 export function MovieShowtimes({
   compact,
   facets,
+  slug,
 }: {
   compact: CompactRows;
   facets: Facets;
+  slug: string;
 }) {
   const now = useLiveNow();
 
@@ -59,11 +61,11 @@ export function MovieShowtimes({
   return (
     <section
       id="versions"
-      className="mt-8"
+      className="mt-2"
       style={{ scrollMarginTop: 'calc(var(--hkm-header-h) + 1rem)' }}
     >
-      <div className="mb-4">
-        <h2 className="text-2xl font-bold tracking-tight">場次及購票</h2>
+      <div className="mb-2">
+        <h2 className="hkm-section-title">場次及購票</h2>
       </div>
 
       {liveCount === 0 ? (
@@ -73,10 +75,10 @@ export function MovieShowtimes({
         </p>
       ) : (
         <>
-          <ShowtimeExplorer compact={compact} facets={facets} now={now} />
+          <ShowtimeExplorer compact={compact} facets={facets} now={now} slug={slug} />
 
           <p className="mt-3 text-[11px] text-fg-dim">
-            點擊場次將前往院線官方購票頁面（另開新視窗）。場次及票價以院線官方公佈為準。
+            選擇場次後，按下購票按鈕即可在新視窗開啟院線官方購票頁面。場次及票價以院線官方公佈為準。
           </p>
         </>
       )}

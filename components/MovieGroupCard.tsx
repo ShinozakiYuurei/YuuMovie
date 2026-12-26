@@ -70,7 +70,7 @@ export function MovieGroupCard({
             src={poster}
             alt={group.displayName}
             sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 20vw"
-            className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            className="object-cover"
             priority={priority}
           />
         ) : (
@@ -90,60 +90,30 @@ export function MovieGroupCard({
 
       </div>
 
-      <div className="hkm-poster-card__info flex flex-1 flex-col gap-1.5 p-3">
-        {/* 单行中文标题：过长截断，hover 显示全名。
-
-            ★ 2026-09-21 对齐 hkmovie6（用户要求「参考 hkmovie6」）：
-              实测 hkmovie6 的标题为 16px / font-weight 700 / line-height 24px，
-              其卡片宽 196~225px；我们的卡片桌面端 270px、手机端 172px ——
-              空间上完全放得下同样的字号。
-              本轮由 15px/600 调到 16px/700。
-
-            ⚠️ 颜色刻意**不跟** hkmovie6 的纯白 #FFFFFF：
-              用户在暗色规范里明确指定主文字用 #F4F4F5
-              （「微弱的米白，避免亮字在暗底上发光晕开」）。
-              参考的是字号与字重，不是配色。 */}
-        <h3
-          className="line-clamp-1 text-base font-bold leading-snug tracking-tight text-fg"
-          title={group.displayName}
-        >
+      <div className="hkm-poster-card__info flex flex-1 flex-col">
+        <h3 className="hkm-card-title" title={group.displayName}>
           {group.displayName}
         </h3>
 
-        <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-2">
+        <div className="hkm-card-bottom">
           {group.status === 'upcoming' && group.displayOpeningDate ? (
-            /* 相對日期（今天／明天／後天）刻意**不在構建時算**：本站每 2–6 小時
-               才重建一次，寫進 HTML 的相對日期跨天即錯位。改由 RelativeDayLabel
-               在 hydration 後補上（見該檔註釋），SSR 首屏只有「上映 · 日期」。
-               ★ 日期取組級 displayOpeningDate 而非 primary.openingDate：
-               primary 按場次最多選出，它所在院線可能沒給日期（整行消失）；
-               「這部片幾時上映」以組內最早日期為準（組級決策規則）。 */
-            <p className="min-w-0 text-[13px] font-medium text-fg-soft">
+            <p className="hkm-card-meta">
               <RelativeDayLabel date={group.displayOpeningDate} />上映 · {group.displayOpeningDate}
             </p>
           ) : (
-            /* 时长与票价同为「数字 + 单位」形态、同一字重与亮度：
-               两者都是选片时的硬指标，之前时长偏暗（次级色）而票价偏亮，
-               看上去像两种不同性质的信息。 */
-            <p className="flex flex-wrap items-baseline gap-x-1.5 text-[13px] font-medium text-fg-soft">
-              <span>
-                {group.displayDuration ? formatDurationShort(group.displayDuration) : '—'}
-              </span>
+            <p className="hkm-card-meta">
+              <span>{group.displayDuration ? formatDurationShort(group.displayDuration) : '—'}</span>
               {group.minPrice != null && (
                 <>
-                  <span className="text-fg-faint">·</span>
+                  <span className="hkm-card-dot" aria-hidden>·</span>
                   <span>${group.minPrice} 起</span>
                 </>
               )}
             </p>
           )}
 
-          {/* 评分徽章只显示分数；来源与算法仍保留在 tooltip。 */}
           {rating && (
-            <span
-              className="hkm-poster-card__score ml-auto shrink-0"
-              title={ratingTitle(rating)}
-            >
+            <span className="hkm-card-score" title={ratingTitle(rating)}>
               {rating.value.toFixed(1)}
             </span>
           )}

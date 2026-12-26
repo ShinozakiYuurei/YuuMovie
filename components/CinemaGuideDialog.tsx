@@ -15,14 +15,14 @@ export function CinemaGuideDialog({
 }) {
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--hkm-scrim)] p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--hkm-scrim)] p-4"
       role="dialog"
       aria-modal="true"
       aria-label={name + ' 指南'}
       onClick={onClose}
     >
       <div
-        className="hkm-panel flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl"
+        className="hkm-panel flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start gap-3 border-b border-hairline px-4 py-3">
@@ -34,7 +34,7 @@ export function CinemaGuideDialog({
             type="button"
             onClick={onClose}
             aria-label="關閉"
-            className="shrink-0 rounded-full border border-hairline-strong px-2.5 py-1 text-xs text-fg-soft transition hover:border-accent/50 hover:text-fg"
+            className="hkm-btn-quiet shrink-0"
           >
             關閉
           </button>
@@ -94,7 +94,7 @@ export function CinemaGuideDialog({
             href={CINEMA_GUIDE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="hkm-btn-ghost rounded-full px-3.5 py-1.5 text-xs"
+            className="hkm-btn-ghost rounded-lg px-3 py-1.5 text-xs"
           >
             查看完整指南 ↗
           </a>

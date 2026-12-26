@@ -176,7 +176,7 @@ export function FilterDropdown({
         aria-haspopup="listbox"
         className={`relative flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-sm transition ${
           has
-            ? 'border-accent/60 bg-accent/15 text-fg'
+            ? 'border-[var(--hkm-action)] bg-[var(--hkm-veil-strong)] text-fg'
             : 'border-hairline-strong bg-veil text-fg-soft hover:border-hairline-strong hover:bg-veil-strong hover:text-fg'
         }`}
       >
@@ -225,7 +225,7 @@ export function FilterDropdown({
                   >
                     <span
                       className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                        on ? 'border-accent bg-accent' : 'border-hairline-strong'
+                        on ? 'border-[var(--hkm-action)] bg-[var(--hkm-action)]' : 'border-hairline-strong'
                       }`}
                     >
                       {on && (
@@ -236,7 +236,7 @@ export function FilterDropdown({
                          * （同在按鈕上的**文字**則不然：暗色那顆白字只有 3.4:1，
                          *  不到正文 AA 的 4.5 —— 這也是主按鈕在淺色下要換深紫的原因。）
                          */
-                        <svg className="h-3 w-3 text-white" viewBox="0 0 10 10" fill="none" aria-hidden>
+                        <svg className="h-3 w-3 text-[var(--hkm-action-fg)]" viewBox="0 0 10 10" fill="none" aria-hidden>
                           <path d="M2 5L4 7L8 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
                         </svg>
                       )}

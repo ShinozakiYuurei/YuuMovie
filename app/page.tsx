@@ -36,16 +36,13 @@ function SectionBar({
   cta: string;
 }) {
   return (
-    <Link
-      href={href}
-      className="hkm-glass group/bar flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5"
-    >
-      <div>
-        <h2 className="text-xl font-bold tracking-tight text-fg">{title}</h2>
-        <p className="mt-1 text-sm text-fg-muted">{subtitle}</p>
+    <Link href={href} className="hkm-section-bar group/bar">
+      <div className="flex min-w-0 items-baseline gap-2.5">
+        <h2 className="truncate text-lg font-bold tracking-tight text-fg sm:text-xl">{title}</h2>
+        <span className="hidden text-xs text-fg-dim sm:inline">{subtitle}</span>
       </div>
-      <span className="hkm-btn-cta shrink-0 rounded-full px-4 py-2 text-xs font-semibold">
-        {cta} →
+      <span className="hkm-cta-link">
+        {cta} <span aria-hidden>→</span>
       </span>
     </Link>
   );
@@ -77,17 +74,17 @@ export default function HomePage() {
   const upcomingGroups = getUpcomingGroups();
   const showing = showingGroups.slice(0, PER_SECTION);
   const upcoming = upcomingGroups.slice(0, PER_SECTION);
+
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
+      {/* 無障礙頁面標題：視覺設計上由下方兩個上映區塊直接承擔導覽 */}
+      <h1 className="sr-only">YuuMovie 香港電影場次與購票</h1>
+
       {/* ── 現正上映 ── */}
       <section>
         <SectionBar
           href="/showing"
-          title={
-            <>
-              現正<span className="hkm-grad-text">上映</span>
-            </>
-          }
+          title="現正上映"
           subtitle="Now Showing"
           cta="查看全部"
         />
@@ -101,11 +98,7 @@ export default function HomePage() {
       <section>
         <SectionBar
           href="/upcoming"
-          title={
-            <>
-              即將<span className="hkm-grad-text">上映</span>
-            </>
-          }
+          title="即將上映"
           subtitle="Coming soon"
           cta="查看全部"
         />

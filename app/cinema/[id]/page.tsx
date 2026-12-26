@@ -143,8 +143,8 @@ export default async function CinemaPage({ params }: { params: Promise<{ id: str
          * ★ 比例固定 16:9（照片就是按這個比例裁的，見 cmd/cinemaphotos）：
          *   不固定的話每家的頭部高度都不一樣，跨頁瀏覽時版面會跳。
          */
-        <header className="mb-7">
-          <div className="relative isolate overflow-hidden rounded-2xl">
+        <header className="mb-6">
+          <div className="relative isolate overflow-hidden rounded-xl">
             {/* 用原生 <img>：靜態導出下 next/image 不做優化，只多一層包裝（理由見上） */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -157,15 +157,8 @@ export default async function CinemaPage({ params }: { params: Promise<{ id: str
               className="aspect-video w-full object-cover"
             />
             {/* 漸變遮罩：保證底部文字區的對比度（理由見上） */}
-            <div
-              aria-hidden
-              className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/75 via-40% to-transparent"
-            />
-            <div
-              aria-hidden
-              className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/35 via-50% to-transparent"
-            />
-            <div className="hkm-on-photo absolute inset-x-0 bottom-0 p-4 sm:p-6">
+            <div aria-hidden className="absolute inset-0 bg-black/55" />
+            <div className="hkm-on-photo absolute inset-x-0 bottom-0 p-4 sm:p-5">
               <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
                   {cinema.nameZh}
@@ -208,9 +201,9 @@ export default async function CinemaPage({ params }: { params: Promise<{ id: str
          *   沒有圖就老老實實用文字排版 —— 這與海報缺失時卡片
          *   不渲染縮圖是同一套取捨（見 CinemaShowtimes）。
          */
-        <header className="mb-7">
+        <header className="mb-6">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-3xl font-bold tracking-tight text-fg">{cinema.nameZh}</h1>
+            <h1 className="hkm-page-title">{cinema.nameZh}</h1>
             <span className="hkm-chip">{SOURCE_LABEL[cinema.source]}</span>
             {/*
              * 完整地址（★ 2026-09-21 用戶：「把戲院後面的地區區域補充為完整地址」）

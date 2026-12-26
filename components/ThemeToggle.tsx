@@ -53,7 +53,7 @@ export function applyTheme(theme: Theme) {
   el.classList.toggle('dark', theme === 'dark');
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    const color = theme === 'dark' ? '#111113' : '#fff0f6';
+    const color = theme === 'dark' ? '#111113' : '#FCEEF3';
     meta.setAttribute('content', color);
   }
 }
@@ -146,8 +146,8 @@ export function ThemeToggle() {
       type="button"
       onClick={toggle}
       aria-disabled={animating}
-      aria-label="切換深色與淡粉色主題"
-      title="切換深色與淡粉色主題"
+      aria-label="切換深色與淺色主題"
+      title="切換深色與淺色主題"
       /*
        * 尺寸與 hover 語言沿用頂欄其他元素：
        *   rounded-full + bg-veil-strong 是 NavLinks 的 hover 樣式，

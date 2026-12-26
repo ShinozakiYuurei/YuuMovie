@@ -151,15 +151,12 @@ export function CinemaExplorer({ rows, facets }: { rows: CinemaRow[]; facets: Ci
        *   擠得幾乎看不見 —— 這裡的取捨與場次頁一致。
        */}
       <section
-        className="hkm-panel-sticky mb-7 rounded-2xl p-4 sm:sticky sm:z-40"
+        className="hkm-panel-sticky mb-6 rounded-2xl p-3 sm:sticky sm:z-40 sm:p-4"
         style={{ top: 'var(--hkm-header-h)' }}
       >
-        <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight text-fg">
-            <span
-              aria-hidden
-              className="inline-block h-4 w-[3px] rounded-full bg-gradient-to-b from-accent-soft to-accent2"
-            />
+            <span aria-hidden className="hkm-accent-bar" />
             篩選
           </h2>
           <span className="text-xs text-fg-muted">同類可多選（或），跨類需同時符合（且）</span>
@@ -171,7 +168,7 @@ export function CinemaExplorer({ rows, facets }: { rows: CinemaRow[]; facets: Ci
               <button
                 type="button"
                 onClick={clearAll}
-                className="rounded-full border border-hairline-strong px-3 py-1 text-xs text-fg-soft transition hover:border-accent/50 hover:text-fg"
+                className="rounded-full border border-hairline-strong px-3 py-1 text-xs text-fg-soft transition hover:bg-veil-strong hover:text-fg"
               >
                 清除全部
               </button>
@@ -236,13 +233,13 @@ export function CinemaExplorer({ rows, facets }: { rows: CinemaRow[]; facets: Ci
       ) : (
         groups.map((g) => (
           <section key={g.source} className="mb-9">
-            <h2 className="mb-3.5 flex items-baseline gap-2 border-b border-hairline pb-2.5 text-lg font-semibold tracking-tight">
+            <h2 className="mb-3 flex items-baseline gap-2 border-b border-hairline pb-2 text-base font-semibold tracking-tight sm:text-lg">
               {g.label}
               <span className="hkm-chip">{g.cinemas.length} 間</span>
             </h2>
             <div className="grid gap-3.5 lg:grid-cols-2">
               {g.cinemas.map((c) => (
-                <div key={c.id} className="hkm-glass flex min-h-[184px] flex-col rounded-2xl p-4">
+                <div key={c.id} className="hkm-panel hkm-cinema-card flex min-h-[168px] flex-col">
                   {/*
                    * 戲院名 + 完整地址
                    *
@@ -299,10 +296,10 @@ export function CinemaExplorer({ rows, facets }: { rows: CinemaRow[]; facets: Ci
                     </p>
                   )}
 
-                  <div className="mt-auto flex gap-2 pt-3.5">
+                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
                     <Link
                       href={`/cinema/${c.id}`}
-                      className="hkm-btn-ghost rounded-full px-3.5 py-1.5 text-xs"
+                      className="hkm-btn-primary"
                     >
                       查看場次
                     </Link>
@@ -322,7 +319,7 @@ export function CinemaExplorer({ rows, facets }: { rows: CinemaRow[]; facets: Ci
                         onMouseEnter={preloadLeaflet}
                         onFocus={preloadLeaflet}
                         onClick={() => setMapId(c.id)}
-                        className="hkm-btn-ghost rounded-full px-3.5 py-1.5 text-xs"
+                        className="hkm-btn-quiet"
                       >
                         地圖
                       </button>
@@ -331,7 +328,7 @@ export function CinemaExplorer({ rows, facets }: { rows: CinemaRow[]; facets: Ci
                       <button
                         type="button"
                         onClick={() => setGuideId(c.id)}
-                        className="hkm-btn-ghost rounded-full px-3.5 py-1.5 text-xs"
+                        className="hkm-btn-quiet"
                       >
                         指南
                       </button>

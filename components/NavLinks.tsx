@@ -137,11 +137,7 @@ export function NavLinks() {
                *   会一个字一行地竖着排（「現正上映」变成四行），
                *   那比换行更难读。
                */
-              `shrink-0 whitespace-nowrap rounded-full px-2 py-1.5 text-xs transition sm:px-3 sm:text-sm ${
-                active
-                  ? 'bg-veil-strong font-medium text-fg'
-                  : 'text-fg-muted hover:bg-veil-strong hover:text-fg'
-              }`
+              `hkm-nav-link ${active ? 'bg-veil-strong font-semibold text-fg' : ''}`
             }
           >
             {label}

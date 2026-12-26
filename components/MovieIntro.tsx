@@ -198,7 +198,14 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-export function MovieIntro({ group }: { group: MovieGroup }) {
+export function MovieIntro({
+  group,
+  omitTitle = false,
+}: {
+  group: MovieGroup;
+  /** 詳情頁在選場區上方已顯示精簡標題時，簡介卡不再重複片名與元信息 */
+  omitTitle?: boolean;
+}) {
   const a = buildIntro(group);
   const projectionTags = projectionFormats(group.allFormats);
   // 「粵語 / 英語（中字）」：只有一侧有值时不留孤立括号
@@ -208,7 +215,7 @@ export function MovieIntro({ group }: { group: MovieGroup }) {
 
   return (
     <header
-      className="hkm-panel hkm-enter relative overflow-hidden rounded-2xl p-4 sm:p-6"
+      className="hkm-panel relative overflow-hidden rounded-2xl p-4 sm:p-6"
       /*
        * ★ 2026-09-24 用户要求：卡片背景改成「像网易云那样按海报主题色填充」。
        *
@@ -308,6 +315,8 @@ export function MovieIntro({ group }: { group: MovieGroup }) {
            *   Which Tolerates It」），单行截断会把副标题切得莫名其妙。
            *   允许换行，用 leading-snug 收紧行高，两行也不显得松散。
            */}
+          {!omitTitle && (
+            <>
           <h1 className="text-2xl font-bold leading-tight tracking-tight text-fg sm:text-3xl">
             {a.title}
           </h1>
@@ -368,6 +377,9 @@ export function MovieIntro({ group }: { group: MovieGroup }) {
               </span>
             </span>
           </div>
+
+            </>
+          )}
 
           {/* 评分（豆瓣 + IMDb）
               ★ 2026-09-22 始终显示两张卡，保持布局一致。
@@ -487,10 +499,7 @@ export function MovieIntro({ group }: { group: MovieGroup }) {
       {a.summary && (
         <section className="mt-5 border-t border-hairline-soft pt-5">
           <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold tracking-tight text-fg">
-            <span
-              aria-hidden
-              className="inline-block h-4 w-[3px] rounded-full bg-gradient-to-b from-accent-soft to-accent2"
-            />
+            <span aria-hidden className="hkm-accent-bar" />
             劇情簡介
           </h2>
           <p

@@ -154,10 +154,29 @@ export default async function MoviePage({ params }: { params: Promise<{ slug: st
         <span className="text-fg-muted">{a.title}</span>
       </nav>
 
-      <MovieIntro group={group} />
+      {/* 精簡標題：先交代片名與基本資料，随即讓用戶選場 */}
+      <header className="hkm-movie-hero mb-4">
+        <h1 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl">
+          {a.title}
+        </h1>
+        {a.subtitle && (
+          <p className="mt-1 text-sm leading-snug text-fg-muted sm:text-[15px]">{a.subtitle}</p>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted sm:text-[13px]">
+          {a.openingDate && <span>上映日期: {a.openingDate}</span>}
+          {a.duration != null && <span>片長: {a.duration} 分鐘</span>}
+          <span>
+            級別:{' '}
+            <span className="ml-0.5 rounded bg-veil-strong px-1.5 py-0.5 text-[11px] font-semibold text-fg">
+              {a.category || 'TBC'}
+            </span>
+          </span>
+        </div>
+      </header>
 
       {/*
-       * 場次：多維篩選 + 多鍵排序 + 餘座顏色標記
+       * 場次：優先展示選場（點擊場次選取 → 底部確認欄 → 院線官方購票）
+       * 多維篩選 + 多鍵排序 + 餘座顏色標記
        *
        * ★ 2026-09-22：場次區塊（含 section#versions）搬進
        *   components/MovieShowtimes.tsx（客戶端）。
@@ -174,8 +193,13 @@ export default async function MoviePage({ params }: { params: Promise<{ slug: st
         <MovieShowtimes
           compact={compact}
           facets={facets}
+          slug={group.slug}
         />
       )}
+
+      <div className="mt-8">
+        <MovieIntro group={group} omitTitle />
+      </div>
     </article>
   );
 }
