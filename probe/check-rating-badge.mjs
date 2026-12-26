@@ -52,7 +52,7 @@ if (slugs.length === 0) {
  * 若哪天要重做徽章外觀，把它換成新的共用類名即可（而不是讓守衛靜默失效）。
  */
 const BADGE_CLASS =
-  'ml-1 rounded bg-veil-strong px-1.5 py-0.5 text-[11px] font-semibold text-fg';
+  'ml-0.5 rounded bg-veil-strong px-1.5 py-0.5 text-[11px] font-semibold text-fg';
 
 // 值節點緊跟在「級別:」後面（React 會在文字與元素之間插 <!-- --> 註解）
 const RE_BADGE = new RegExp(
