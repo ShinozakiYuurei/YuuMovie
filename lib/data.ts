@@ -251,6 +251,14 @@ export function posterAccent(poster: string | null | undefined): string | null {
   return posterColors()[name] ?? null;
 }
 
+let previews: Record<string, { src: string }> | undefined;
+
+function posterPreview(poster: string | null): string | null {
+  if (!poster || !isLocalPoster(poster)) return null;
+  previews ??= readJson<Record<string, { src: string }>>('poster-previews.json', {}, true);
+  return previews[poster.replace(/^.*\/posters\//, '')]?.src ?? null;
+}
+
 function slimPoster(url: string | null, width: number): string | null {
   if (!url) return null;
 
@@ -1097,6 +1105,7 @@ export interface MovieGroup {
    * 百老汇 / 英皇有 800×1125。卡片、详情页大图、JSON-LD 都应读这个字段。
    */
   displayPoster: string | null;
+  displayPreview?: string | null;
   /**
    * 展示海报的主色（`#rrggbb`），取不到为 null
    *
@@ -1458,6 +1467,7 @@ function buildMovieGroups(status?: 'showing' | 'upcoming'): MovieGroup[] {
       displayName: stripFormats(primary.nameZh || primary.nameEn),
       displayNameEn: pickDisplayNameEn(list),
       displayPoster,
+      displayPreview: posterPreview(displayPoster),
       displayAccent: posterAccent(displayPoster),
       versions,
       totalShows,

@@ -68,6 +68,8 @@ export function MovieGroupCard({
         {poster ? (
           <PosterImage
             src={poster}
+            preview={group.displayPreview}
+            accent={group.displayAccent}
             alt={group.displayName}
             sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 20vw"
             className="object-cover"

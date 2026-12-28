@@ -1945,40 +1945,59 @@ details > summary::-webkit-details-marker {
 }
 
 /* 海报加载完成前显示骨架微光，加载后淡出（配合 next/image） */
+/* 微光延迟出现，快图直接过渡。清晰图覆盖预览，避免交叉淡入时露出底色。 */
 @keyframes hkm-shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
 }
 
 .hkm-skeleton {
-  background: linear-gradient(
-    90deg,
-    var(--hkm-skeleton-a) 25%,
-    var(--hkm-skeleton-b) 37%,
-    var(--hkm-skeleton-a) 63%
-  );
-  background-size: 200% 100%;
-  animation: hkm-shimmer 1.4s ease-in-out infinite;
+  overflow: hidden;
+  visibility: visible;
+  transition: visibility 0s 200ms;
 }
 
-/* 骨架淡出（图片 onLoad 后移除） */
-.hkm-skeleton--done {
+.hkm-poster-preview {
+  position: absolute;
+  inset: -8%;
+  background: center / cover no-repeat;
+  filter: blur(8px);
+}
+
+.hkm-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.18), transparent 80%);
+  animation: hkm-shimmer 1.6s ease-in-out 250ms 2 backwards;
+}
+
+.hkm-skeleton:has(+ [data-poster-state='loaded']) {
+  visibility: hidden;
+}
+
+[data-poster-state] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: opacity 200ms ease-out;
+}
+
+[data-poster-state='loading'] {
   opacity: 0;
-  transition: opacity 0.35s ease-out;
-  pointer-events: none;
 }
 
-/* 无障碍：用户要求减少动效时全部关闭 */
 @media (prefers-reduced-motion: reduce) {
   .hkm-enter,
   .hkm-stagger > * {
     animation: none !important;
   }
-  .hkm-skeleton {
+  .hkm-skeleton,
+  [data-poster-state] {
+    transition: none;
+  }
+  .hkm-skeleton::after {
     animation: none !important;
   }
   .group:hover .group-hover\:scale-105 {
