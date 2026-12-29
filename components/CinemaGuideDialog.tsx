@@ -1,5 +1,6 @@
 'use client';
 
+import styles from './CinemaGuideDialog.module.css';
 import { Armchair, MapPin, Monitor, Building2, X } from 'lucide-react';
 import { CINEMA_GUIDE_URL, type CinemaGuideContent } from '@/lib/cinema-guides';
 
@@ -23,7 +24,7 @@ export function CinemaGuideDialog({
       onClick={onClose}
     >
       <div
-        className="hkm-panel hkm-dialog__panel hkm-guide flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl"
+        className={`hkm-panel hkm-dialog__panel hkm-guide ${styles.guide} flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start gap-3 border-b border-hairline px-4 py-4 sm:px-6">
@@ -44,7 +45,7 @@ export function CinemaGuideDialog({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
           {guide.features && guide.features.length > 0 && (
             <section>
-              <h4 className="flex items-center gap-2 text-sm font-semibold text-fg"><Building2 size={18} aria-hidden="true" className="text-[var(--guide-accent)]" />戲院設施</h4>
+              <h4 className="flex items-center gap-2 text-sm font-semibold text-fg"><Building2 size={18} aria-hidden="true" className={styles.icon} />戲院設施</h4>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-fg-soft">
                 {guide.features.map((feature) => (
                   <li key={feature}>{feature}</li>
@@ -54,15 +55,15 @@ export function CinemaGuideDialog({
           )}
           {guide.rooms && guide.rooms.length > 0 && (
             <section>
-              <h4 className="flex items-center gap-2 text-sm font-semibold text-fg"><Monitor size={18} aria-hidden="true" className="text-[var(--guide-accent)]" />影廳與選座</h4>
+              <h4 className="flex items-center gap-2 text-sm font-semibold text-fg"><Monitor size={18} aria-hidden="true" className={styles.icon} />影廳與選座</h4>
               <div className="mt-1 divide-y divide-hairline">
                 {guide.rooms.map((room) => (
                   <article key={room.name} className="space-y-1 py-3 last:pb-0 [overflow-wrap:anywhere]">
                     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                       <h5 className="text-sm font-semibold leading-6 text-fg">{room.name}</h5>
                       {room.seatTips && room.seatTips.length > 0 && (
-                        <p className="relative min-w-0 pl-[22px] text-sm font-medium leading-6 text-[var(--guide-accent)]">
-                          <Armchair size={16} className="absolute left-0 top-1" aria-hidden="true" />
+                        <p className={styles.seatTip}>
+                          <Armchair size={16} aria-hidden="true" />
                           <span className="sr-only">選座建議：</span>
                           <span>{room.seatTips.join('；')}</span>
                         </p>
@@ -83,7 +84,7 @@ export function CinemaGuideDialog({
           )}
           {guide.route && (
             <section>
-              <h4 className="flex items-center gap-2 text-sm font-semibold text-fg"><MapPin size={18} aria-hidden="true" className="text-[var(--guide-accent)]" />交通指南</h4>
+              <h4 className="flex items-center gap-2 text-sm font-semibold text-fg"><MapPin size={18} aria-hidden="true" className={styles.icon} />交通指南</h4>
               <p className="mt-1.5 text-sm leading-6 text-fg-soft">{guide.route}</p>
             </section>
           )}

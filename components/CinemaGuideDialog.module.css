@@ -1,0 +1,33 @@
+.guide {
+  --guide-accent: var(--hkm-accent);
+}
+
+:global(html[data-theme='dark']) .guide {
+  --guide-accent: #a5c8ff;
+}
+
+.guide section + section {
+  border-top: 1px solid var(--hkm-hairline);
+  padding-top: 1rem;
+}
+
+.icon,
+.seatTip {
+  color: var(--guide-accent);
+}
+
+.seatTip {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 6px;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.5rem;
+}
+
+.seatTip svg {
+  align-self: start;
+  margin-top: 4px;
+}

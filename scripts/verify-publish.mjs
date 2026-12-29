@@ -333,6 +333,15 @@ function checkListPage(rel, label, linkKind, options = {}) {
 const hasUpcomingMovies = movies.some((m) => m && m.status === 'upcoming');
 const showingSlugs = checkListPage('showing/index.html', '上映列表', 'movie', { required: true });
 const upcomingSlugs = checkListPage('upcoming/index.html', '待映列表', 'movie', { required: hasUpcomingMovies });
+// Check the styles actually linked by the cinema page, not unrelated CSS chunks.
+const cinemaHtml = readText(path.join(outDir, 'cinema/index.html')) || '';
+const cinemaStyles = [...cinemaHtml.matchAll(/href="(\/_next\/static\/css\/[^"?]+\.css)/g)]
+  .map((match) => readText(path.join(outDir, match[1])) || '')
+  .join('\n');
+if (!cinemaStyles.includes('CinemaGuideDialog_seatTip__') || !cinemaStyles.includes('--guide-accent:')) {
+  fail('Missing cinema guide styles in the cinema page CSS');
+}
+
 const listedCinemaIds = checkListPage('cinema/index.html', '戏院列表', 'cinema', { required: true });
 
 // 电影页目录盘点

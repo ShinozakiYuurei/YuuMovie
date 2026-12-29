@@ -3199,18 +3199,6 @@ html:is([data-theme='light'], [data-theme='pink']) .hkm-home .hkm-card-score {
   animation: hkm-dialog-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* 戲院指南：分區標題與選座建議的強調色 */
-.hkm-guide {
-  --guide-accent: var(--hkm-accent);
-}
-html[data-theme='dark'] .hkm-guide {
-  --guide-accent: #a5c8ff;
-}
-.hkm-guide section + section {
-  border-top: 1px solid var(--hkm-hairline);
-  padding-top: 1rem;
-}
-
 /* 篩選按鈕為奇數個時，手機上最後一個佔滿整行 */
 @media (max-width: 639px) {
   .hkm-filter-grid > div:last-child:nth-child(odd) {
