@@ -23,7 +23,7 @@ export function CinemaGuideDialog({
       onClick={onClose}
     >
       <div
-        className="hkm-panel hkm-dialog__panel hkm-guide flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl"
+        className="hkm-panel hkm-dialog__panel hkm-guide flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start gap-3 border-b border-hairline px-4 py-4 sm:px-6">
@@ -59,12 +59,12 @@ export function CinemaGuideDialog({
                 {guide.rooms.map((room) => (
                   <article key={room.name} className="space-y-1 py-3 last:pb-0 [overflow-wrap:anywhere]">
                     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                      <h5 className="text-[15px] font-semibold leading-6 text-fg">{room.name}</h5>
+                      <h5 className="text-sm font-semibold leading-6 text-fg">{room.name}</h5>
                       {room.seatTips && room.seatTips.length > 0 && (
-                        <p className="flex min-w-0 items-start gap-1.5 text-sm font-medium leading-6 text-[var(--guide-accent)]">
-                          <Armchair size={16} className="mt-1 shrink-0" aria-hidden="true" />
+                        <p className="relative min-w-0 pl-[22px] text-sm font-medium leading-6 text-[var(--guide-accent)]">
+                          <Armchair size={16} className="absolute left-0 top-1" aria-hidden="true" />
                           <span className="sr-only">選座建議：</span>
-                          <span>{room.seatTips.join('?')}</span>
+                          <span>{room.seatTips.join('；')}</span>
                         </p>
                       )}
                     </div>
