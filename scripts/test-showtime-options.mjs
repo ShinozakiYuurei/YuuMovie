@@ -1,36 +1,10 @@
 // node --import tsx --test scripts/test-showtime-options.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareShows, DEFAULT_TIME, estimatedTotal, matchesTime } from '../lib/showtime-options.ts';
+import { estimatedTotal } from '../lib/showtime-options.ts';
 import { dayFacets } from '../lib/showtime-facets.ts';
 import { editionOf, extractFormats, formatVersionLabel, formatVersionText, normalizeTitle, stripEnglishTitleNoise } from '../lib/versions.ts';
 import { zhLanguages, zhSubtitles } from '../lib/lang-zh.ts';
-
-test('every minute belongs to exactly one preset, including midnight', () => {
-  const periods = ['morning', 'afternoon', 'evening', 'late'];
-  for (let i = 0; i < 1440; i++) {
-    const time = new Date(i * 60000).toISOString().slice(11, 16);
-    const matches = periods.filter(period => matchesTime({ time }, { ...DEFAULT_TIME, period }));
-    assert.deepEqual(matches, [i < 360 || i >= 1320 ? 'late' : i < 720 ? 'morning' : i < 1080 ? 'afternoon' : 'evening']);
-  }
-  const custom = { period: 'custom', from: '22:00', to: '01:00' };
-  assert.deepEqual(['00:59', '01:00', '01:01', '21:59', '22:00'].map(time => matchesTime({ time }, custom)),
-    [true, true, false, false, true]);
-});
-
-test('known seats only, sold out overrides the percentage', () => {
-  const filter = { ...DEFAULT_TIME, seatsOnly: true };
-  assert.deepEqual([null, 0, 0.01].map(remainRate => matchesTime({ remainRate }, filter)), [false, false, true]);
-  assert.equal(matchesTime({ soldOut: true, remainRate: 1 }, filter), false);
-});
-
-test('price takes priority over time, unknown prices always last', () => {
-  const rows = [125, 120, null].map((price, i) => ({ price, startAt: '10:0' + i }));
-  for (const dir of ['asc', 'desc']) {
-    rows.sort((a, b) => compareShows(a, b, { key: 'price', dir }));
-    assert.deepEqual(rows.map(r => r.price), dir === 'asc' ? [120, 125, null] : [125, 120, null]);
-  }
-});
 
 test('per-ticket totals include a known fee once, never infer a free ticket', () => {
   const total = (price, cinemaFee, cinemaFeeIncluded = false) => estimatedTotal({ price, cinemaFee, cinemaFeeIncluded });

@@ -6,10 +6,7 @@ import { seatLevel, SEAT_STYLE, SEAT_NONE_STYLE } from '@/lib/seat';
 import { dayFacets } from '@/lib/showtime-facets';
 import { fromCompact } from '@/lib/compact';
 import { isLiveShow } from '@/lib/live';
-import {
-  compareShows, DEFAULT_SORT, DEFAULT_TIME, estimatedTotal, matchesTime, PERIODS, SORT_LABEL,
-  type Period, type SortKey, type SortRule, type TimeFilter,
-} from '@/lib/showtime-options';
+import { estimatedTotal } from '@/lib/showtime-options';
 import { FeeLine } from './FeeLine';
 import type { CompactRows } from '@/lib/compact';
 import type { Facets, ShowRow } from '@/lib/data';
@@ -18,7 +15,7 @@ import { CinemaMapDialog, preloadLeaflet } from './CinemaMapDialog';
 import { CINEMA_COORD } from '@/lib/cinema-geo';
 
 /**
- * 場次瀏覽器：分層式（日期 → 篩選 → 場次）+ 多選篩選 + 單一排序 + 餘座顏色標記
+ * 場次瀏覽器：分層式（日期 → 篩選 → 場次）+ 多選篩選 + 餘座顏色標記
  *
  * ===== 分層結構（對標 hkmovie6）=====
  *
@@ -96,42 +93,12 @@ function hasCoord(id: string): boolean {
 
 /** 多選下拉的实现在 ./FilterDropdown.tsx（場次頁與戲院頁共用同一份） */
 
-/** 颜色图例（与 hkmovie6 的余座标记一致） */
-function SeatLegend() {
-  return (
-    <div className="overflow-x-auto overscroll-x-contain">
-      <div className="flex w-max min-w-full flex-nowrap items-center gap-x-2 whitespace-nowrap text-[11px] text-fg-soft sm:w-full sm:flex-wrap sm:gap-x-4 sm:text-xs">
-        <span className="shrink-0 text-fg-muted">餘座：</span>
-        {(['plenty', 'limited', 'few', 'soldout'] as const).map((level) => {
-          const label = SEAT_STYLE[level].label;
-          const compactLabel = level === 'soldout' ? label : label.replace(/^餘座/, '');
-
-          return (
-            <span key={level} className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-              {/* 图例用 .dot（饱和实色）：SEAT_STYLE.bg 现在是 12~16% 的淡彩底，
-                  作为 12px 小方块会几乎看不见，起不到「色卡」的作用。 */}
-              <span
-                className="inline-block h-2.5 w-2.5 rounded-sm sm:h-3 sm:w-3"
-                style={{ backgroundColor: SEAT_STYLE[level].dot }}
-              />
-              <span className="sm:hidden">{compactLabel}</span>
-              <span className="hidden sm:inline">{label}</span>
-            </span>
-          );
-        })}
-      </div>
-      {/* ★ 2026-09-21 用户要求删除右侧的阈值文字（綠 ≥50% ・ 橙 20–49% ・ 紅 <20%）：
-          四个色卡 + 文字标签本身已经说明了分档含义，阈值数字是解释性噪音。 */}
-    </div>
-  );
-}
-
 /**
  * 单张场次卡片：底色由余座率决定
  *
  * ★ 2026-09-21 用户要求的三项修改：
  *   1. 去掉票价后面的「· 100%」（余座百分比）—— 色底已经表达了同一件事，
- *      而价格行只该回答「多少钱」。图例在筛选区下方，看一次就够。
+ *      而价格行只该回答「多少钱」。
  *   2. 时间 / 戏院 / 票价三行居中对齐。
  *   3. 去掉 `title` 属性 —— 鼠标长放会弹出一长串「9月21日（週一） · 00:35 ·
  *      旺角百老匯戲院 · 1院 · 原版 · $65 · 餘 100% · 共 260 座」，
@@ -203,14 +170,8 @@ function ShowtimeCard({
       <span className="w-full text-balance text-xs leading-tight opacity-95 [overflow-wrap:anywhere]">
         {row.versionText}
       </span>
-      <span className="flex w-full flex-wrap items-baseline justify-center gap-x-1 whitespace-nowrap text-[11px] leading-tight opacity-90">
-        <span className="tabular-nums font-semibold">{row.price == null ? '票價待定' : '$' + row.price}</span>
-        <span className="opacity-60" aria-hidden>
-          ·
-        </span>
-        <span className="tabular-nums">
-          {soldout ? '滿座' : pct != null ? `餘 ${pct}%` : '餘座 —'}
-        </span>
+      <span className="whitespace-nowrap text-xs font-semibold leading-tight tabular-nums">
+        {row.price == null ? '票價待定' : '$' + row.price}
       </span>
     </button>
   );
@@ -277,9 +238,6 @@ export function ShowtimeExplorer({
     districts: [],
     payments: [],
   });
-  const [sort, setSort] = useState<SortRule>(DEFAULT_SORT);
-  const [timeFilter, setTimeFilter] = useState<TimeFilter>(DEFAULT_TIME);
-  const datesRef = useRef<HTMLElement>(null);
   /** 用户点选的日期；null = 尚未选（跟随未开映场次的第一天） */
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   /** 已選場次（點擊場次卡選取，確認欄再前往院線購票） */
@@ -296,9 +254,6 @@ export function ShowtimeExplorer({
       if (raw) {
         const saved = JSON.parse(raw) as {
           sel?: Partial<Record<FilterDim, string[]>>;
-          sortRules?: SortRule[];
-          sort?: SortRule;
-          timeFilter?: TimeFilter;
           pickedDate?: string | null;
           selectedId?: string | null;
         };
@@ -310,12 +265,6 @@ export function ShowtimeExplorer({
               ? values.filter(v => allFacets[key].some(option => option.value === v)) : [];
           }
           setSel(restored);
-        }
-        const rule = saved.sort ?? saved.sortRules?.[0];
-        if (rule && Object.hasOwn(SORT_LABEL, rule.key) && ['asc', 'desc'].includes(rule.dir)) setSort(rule);
-        const t = saved.timeFilter;
-        if (t && Object.hasOwn(PERIODS, t.period) && typeof t.from === 'string' && typeof t.to === 'string') {
-          setTimeFilter(t);
         }
         if (typeof saved.pickedDate === 'string') setPickedDate(saved.pickedDate);
         if (typeof saved.selectedId === 'string') setSelectedId(saved.selectedId);
@@ -331,12 +280,12 @@ export function ShowtimeExplorer({
     try {
       window.sessionStorage.setItem(
         storageKey,
-        JSON.stringify({ sel, sort, timeFilter, pickedDate, selectedId })
+        JSON.stringify({ sel, pickedDate, selectedId })
       );
     } catch {
       /* 無法寫入時不影響操作 */
     }
-  }, [hydrated, storageKey, sel, sort, timeFilter, pickedDate, selectedId]);
+  }, [hydrated, storageKey, sel, pickedDate, selectedId]);
 
   // 先選日期再篩選。即使當日沒有符合條件的場次，日期列仍可切換。
   const byDate = useMemo(() => {
@@ -384,7 +333,6 @@ export function ShowtimeExplorer({
     };
     return dayRows.filter(
       (r) =>
-        matchesTime(r, timeFilter) &&
         pass('sources', r.source) &&
         pass('versions', r.versionKey) &&
         pass('languages', r.languageLabel) &&
@@ -395,9 +343,9 @@ export function ShowtimeExplorer({
         (sel.payments.length === 0 ||
           (r.cinemaPaymentsVerified && r.cinemaPayments.some((p) => sel.payments.includes(p))))
     );
-  }, [dayRows, sel, timeFilter]);
+  }, [dayRows, sel]);
 
-  const sorted = useMemo(() => [...filtered].sort((a, b) => compareShows(a, b, sort)), [filtered, sort]);
+  const sorted = useMemo(() => [...filtered].sort((a, b) => a.startAt.localeCompare(b.startAt)), [filtered]);
 
   /** 按排序後首次出現的次序列出當日戲院。 */
   const activeByCinema = useMemo(() => {
@@ -409,15 +357,7 @@ export function ShowtimeExplorer({
     return cinemas;
   }, [sorted]);
 
-  const toggleSort = (key: SortKey) => {
-    setSort(current => ({
-      key,
-      dir: current.key === key ? (current.dir === 'asc' ? 'desc' : 'asc') : (key === 'remain' ? 'desc' : 'asc'),
-    }));
-  };
-
   const activeFilters =
-    Number(timeFilter.period !== 'all') + Number(timeFilter.seatsOnly) +
     sel.sources.length +
     sel.versions.length +
     sel.languages.length +
@@ -466,10 +406,7 @@ export function ShowtimeExplorer({
       const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 56;
       const barTop = bar ? bar.getBoundingClientRect().top : window.innerHeight;
       const rect = card.getBoundingClientRect();
-      const stickyPanel = document.querySelector<HTMLElement>('.hkm-show-summary');
-      const stickyReserve = stickyPanel && getComputedStyle(stickyPanel).position === 'sticky'
-        ? stickyPanel.offsetHeight : 0;
-      const topLimit = headerBottom + stickyReserve + 16;
+      const topLimit = headerBottom + 16;
       const bottomLimit = barTop - 16;
       let delta = 0;
       if (rect.bottom > bottomLimit) delta = rect.bottom - bottomLimit;
@@ -485,14 +422,12 @@ export function ShowtimeExplorer({
 
   const clearAll = () => {
     setSel({ sources: [], versions: [], languages: [], regions: [], districts: [], payments: [] });
-    setSort(DEFAULT_SORT);
-    setTimeFilter(DEFAULT_TIME);
   };
 
   return (
     <div className="flex flex-col">
       {/* ============ 第一層：日期 ============ */}
-      <section ref={datesRef} className="scroll-mt-2">
+      <section className="scroll-mt-2">
         <LayerHeader
           title="日期"
           hint={`共 ${days.length} 個放映日`}
@@ -545,31 +480,19 @@ export function ShowtimeExplorer({
         </div>
       </section>
 
-      {/* 桌面捲動時只保留一行摘要，其他控制項自然捲走。 */}
-      <div className="hkm-panel-sticky hkm-show-summary mt-3 flex items-center gap-2 p-2 text-xs sm:px-4">
-        <button type="button" className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left sm:hidden"
-          aria-expanded={filtersOpen} aria-controls="show-filters" onClick={() => setFiltersOpen(v => !v)}>
-          <span className="shrink-0 font-semibold">篩選 {activeFilters || ''}</span>
-          <span className="truncate text-fg-muted">{SORT_LABEL[sort.key]} {sort.dir === 'asc' ? '↑' : '↓'}</span>
-          <span className="ml-auto shrink-0 tabular-nums">{sorted.length}/{dayRows.length} 場 {filtersOpen ? '▴' : '▾'}</span>
-        </button>
-        <div className="hidden flex-1 items-center gap-3 sm:flex">
-          <button type="button" className="min-h-8 font-semibold hover:underline"
-            onClick={() => datesRef.current?.scrollIntoView({ block: 'start' })}>
-            {formatDateShort(activeDate)}　日期及篩選 ↑
+      <section aria-label="場次篩選" className="hkm-show-filters mt-3 rounded-2xl p-3">
+        <div className={activeFilters ? 'mb-2 flex items-center gap-2 text-xs' : 'flex items-center text-xs sm:hidden'}>
+          <button type="button" className="flex min-h-8 flex-1 items-center justify-between sm:hidden"
+            aria-expanded={filtersOpen} aria-controls="show-filters" onClick={() => setFiltersOpen(v => !v)}>
+            <span className="font-semibold">篩選 {activeFilters || ''}</span>
+            <span className="tabular-nums">{sorted.length}/{dayRows.length} 場 {filtersOpen ? '▴' : '▾'}</span>
           </button>
-          <span className="text-fg-muted">{activeFilters ? activeFilters + ' 項已選' : '全部場次'}</span>
-          <span className="text-fg-muted">{SORT_LABEL[sort.key]} {sort.dir === 'asc' ? '↑' : '↓'}</span>
-          <span className="ml-auto tabular-nums">{sorted.length} / {dayRows.length} 場</span>
+          {activeFilters > 0 && <>
+            <span className="hidden text-fg-muted sm:inline">已選 {activeFilters} 項 · {sorted.length} / {dayRows.length} 場</span>
+            <button type="button" onClick={clearAll} className="ml-auto rounded-full border border-hairline-strong px-3 py-1.5 hover:bg-veil">清除全部</button>
+          </>}
         </div>
-        {activeFilters > 0 && (
-          <button type="button" onClick={clearAll} className="shrink-0 rounded-full border border-hairline-strong px-3 py-1.5 hover:bg-veil">
-            清除<span className="hidden sm:inline">全部</span>
-          </button>
-        )}
-      </div>
-      <section id="show-filters" aria-label="場次篩選" className={filtersOpen ? 'block' : 'hidden sm:block'}>
-        <div className="px-1 pt-3">
+        <div id="show-filters" className={filtersOpen ? 'pt-2 sm:pt-0' : 'hidden sm:block'}>
           <div className="hkm-filter-grid grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
             <FilterDropdown placeholder={FILTER_LABELS.sources} options={facets.sources} selected={sel.sources} onChange={setDim('sources')} />
             <FilterDropdown placeholder={FILTER_LABELS.versions} options={facets.versions} selected={sel.versions} onChange={setDim('versions')} />
@@ -581,47 +504,6 @@ export function ShowtimeExplorer({
             {facets.payments.length > 0 && (
               <FilterDropdown placeholder={FILTER_LABELS.payments} options={facets.payments} selected={sel.payments} onChange={setDim('payments')} />
             )}
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-fg-muted">時段</span>
-            {(Object.keys(PERIODS) as Period[]).map(period => (
-              <button type="button" key={period} className="hkm-filter-pill" aria-pressed={timeFilter.period === period}
-                onClick={() => setTimeFilter({ ...timeFilter, period })}>
-                {PERIODS[period]}
-              </button>
-            ))}
-            <label className="flex min-h-8 cursor-pointer items-center gap-1.5 sm:ml-auto">
-              <input type="checkbox" checked={timeFilter.seatsOnly}
-                onChange={e => setTimeFilter({ ...timeFilter, seatsOnly: e.target.checked })} />
-              只看有餘座
-            </label>
-          </div>
-          {timeFilter.period === 'custom' ? (
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-              {(['from', 'to'] as const).map(key => (
-                <label key={key} className="flex items-center gap-1">
-                  {key === 'from' ? '由' : '至'}
-                  <input type="time" className="min-w-0 rounded-lg border border-hairline-strong bg-veil p-1.5"
-                    value={timeFilter[key]} onChange={e => setTimeFilter({ ...timeFilter, [key]: e.target.value })} />
-                </label>
-              ))}
-              {timeFilter.to && timeFilter.from > timeFilter.to && <span>只計所選日期的凌晨及深夜</span>}
-            </div>
-          ) : timeFilter.period !== 'all' && (
-            <p className="mt-1 text-xs text-fg-muted">{{ morning: '06:00–11:59', afternoon: '12:00–17:59', evening: '18:00–21:59', late: '00:00–05:59、22:00–23:59' }[timeFilter.period]}</p>
-          )}
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-fg-muted">排序</span>
-            {(Object.keys(SORT_LABEL) as SortKey[]).map(key => (
-              <button type="button" key={key} onClick={() => toggleSort(key)} className="hkm-filter-pill"
-                aria-pressed={sort.key === key}>
-                {SORT_LABEL[key]}{sort.key === key && (sort.dir === 'asc' ? ' ↑' : ' ↓')}
-              </button>
-            ))}
-          </div>
-          <div className="mt-2 sm:mt-3">
-            <SeatLegend />
           </div>
         </div>
       </section>
@@ -639,21 +521,6 @@ export function ShowtimeExplorer({
               hint={`${formatDate(activeDate)}　${sorted.length} 場 · ${activeByCinema.size} 間戲院`}
             />
 
-            {sort.key !== 'time' ? (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-2">
-                {sorted.map(r => (
-                  <div key={r.id} className="hkm-panel flex min-w-0 flex-col gap-1.5 rounded-xl p-2">
-                    <h4 className="text-xs font-semibold leading-snug">{r.cinemaName}</h4>
-                    <div className="mt-auto flex flex-wrap items-center justify-between gap-1 text-xs">
-                      <FeeLine amount={r.cinemaFee} note={r.cinemaFeeNote} />
-                      {hasCoord(r.cinemaId) && <button type="button" aria-label={'地圖 · ' + r.cinemaName}
-                        onClick={() => setMapCinemaId(r.cinemaId)}>地圖 ↗</button>}
-                    </div>
-                    <ShowtimeCard row={r} selected={selectedRow?.id === r.id} onSelect={toggleSelect} />
-                  </div>
-                ))}
-              </div>
-            ) : (
               <div className="space-y-3">
                 {[...activeByCinema.entries()].map(([cinemaId, list]) => {
                   const c = list[0];
@@ -735,7 +602,6 @@ export function ShowtimeExplorer({
                   );
                 })}
               </div>
-            )}
           </section>
         </>
       )}
