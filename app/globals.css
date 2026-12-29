@@ -2275,7 +2275,7 @@ html[data-theme='pink'] .hkm-map-canvas {
 
 html[data-theme='dark'] .hkm-map-canvas,
 html:not([data-theme='light']):not([data-theme='pink']) .hkm-map-canvas {
-  background-color: #0d1b2c;
+  background-color: #292e36;
 }
 
 /*
@@ -3181,4 +3181,47 @@ html:is([data-theme='light'], [data-theme='pink']) .hkm-home .hkm-card-score {
 }
 @media (prefers-reduced-motion: reduce) {
   .hkm-home-tabs::after, .hkm-home-panels > section, .hkm-filter-sheet { transition: none !important; animation: none !important; }
+}
+
+/* 彈窗：輕量淡入 */
+@keyframes hkm-dialog-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes hkm-dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.hkm-dialog {
+  animation: hkm-dialog-fade 0.16s ease-out both;
+}
+.hkm-dialog__panel {
+  animation: hkm-dialog-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 戲院指南：分區標題與選座建議的強調色 */
+.hkm-guide {
+  --guide-accent: var(--hkm-accent);
+  --guide-tint: color-mix(in srgb, var(--guide-accent) 12%, transparent);
+}
+html[data-theme='dark'] .hkm-guide {
+  --guide-accent: #a5c8ff;
+}
+.hkm-guide section + section {
+  border-top: 1px solid var(--hkm-hairline);
+  padding-top: 1.25rem;
+}
+
+/* 篩選按鈕為奇數個時，手機上最後一個佔滿整行 */
+@media (max-width: 639px) {
+  .hkm-filter-grid > div:last-child:nth-child(odd) {
+    grid-column: span 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hkm-dialog,
+  .hkm-dialog__panel {
+    animation: none !important;
+  }
 }

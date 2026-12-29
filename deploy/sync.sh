@@ -5,7 +5,8 @@
 #   bash deploy/sync.sh -m "修好筛选"   # 指定提交说明
 #   bash deploy/sync.sh --no-deploy     # 只存档推送，不上线
 #   bash deploy/sync.sh --rollback      # 把线上退回它自己的上一个存档点（不存档不推送）
-#   bash deploy/sync.sh --to <sha>      # 线上切到指定存档点
+#   bash deploy/sync.sh --to <sha>      # 线上切到指定存档点，并重建发布
+#   bash deploy/sync.sh --site-rollback # 只把线上站点 current 原子退回上一版 release（不重建）
 #   SCRAPE=1 ONLY=mcl bash deploy/sync.sh  # 本次部署只抓 MCL，再构建发布
 #   ENRICH=1 bash deploy/sync.sh           # 本次部署顺带刷新 IMDb / 豆瓣评分（默认 0，见下）
 #
@@ -19,7 +20,7 @@ BRANCH="${DEPLOY_BRANCH:-main}"
 SITE="${SITE_URL:-https://hkmovie.yuurei.de}"
 # 伺服器上的站點目錄（與 deploy/vps-deploy.sh 的預設值一致）
 # 冒煙測試需要它 —— 要从產物裡取一個真實的 movie slug，見 smoke()。
-REMOTE_SITE_DIR="${SITE_DIR:-/home/web/html}"
+REMOTE_SITE_DIR="${SITE_DIR:-/home/web/hkmovie-site/current}"
 TSX=node_modules/.bin/tsx
 TSC=node_modules/.bin/tsc
 cd "$(dirname "$0")/.."
@@ -29,6 +30,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --no-deploy) DEPLOY=0 ;;
     --rollback)  MODE=rollback ;;
+    --site-rollback) MODE=site_rollback ;;
     --to)        MODE=to; shift; TO="${1:-}" ;;
     -m)          shift; MSG="${1:-}" ;;
     -h|--help)   sed -n '2,12p' "$0"; exit 0 ;;
@@ -103,6 +105,12 @@ smoke() {
 # 目标 sha 只能由【服务器】的 reflog 决定：本机的 HEAD@{1} 只是我上次 push 前
 # 的提交，跟线上实际跑过哪几版无关。
 if [ "$MODE" != "deploy" ]; then
+  if [ "$MODE" = "site_rollback" ]; then
+    echo "⚠️ 回滚线上站点 current 到上一版 release（不改代码、不推送；代码回滚用 --rollback/--to）"
+    vps "sudo -u hkmovie APP_DIR='$APP_DIR' bash '$APP_DIR/deploy/rebuild-static.sh' --rollback"
+    smoke
+    exit 0
+  fi
   if [ "$MODE" = "rollback" ]; then
     TARGET=$(vps "cd $APP_DIR && git rev-parse --short 'HEAD@{1}' 2>/dev/null || echo")
     [ -n "$TARGET" ] || { echo "✖ 服务器没有上一个存档点（首次部署或 reflog 已清），请用 --to <sha>"; exit 1; }
@@ -220,11 +228,19 @@ vps "cat > /tmp/hkmovie-vps-deploy.sh" < deploy/vps-deploy.sh
 # 必须先于重建：重建末尾要 reload nginx，配置得先是好的。
 # 这一步自带「备份 → 校验 → 失败回滚」，失败会非零退出、不会推半成品。
 # 需 root（conf.d 属于 root），所以走 vps 的 root shell，不经 sudo -u hkmovie。
-echo "▶ 同步 nginx 站点配置"
-vps "cat > /tmp/hkmovie-sync-nginx-conf.sh" < deploy/sync-nginx-conf.sh
-vps "cat > /tmp/hkmovie-setup-slug-redirects.sh" < deploy/setup-slug-redirects.sh
-vps "mkdir -p /tmp/hkmovie-deploy-scripts && cp /tmp/hkmovie-sync-nginx-conf.sh /tmp/hkmovie-deploy-scripts/sync-nginx-conf.sh && cp /tmp/hkmovie-setup-slug-redirects.sh /tmp/hkmovie-deploy-scripts/setup-slug-redirects.sh && cat > /tmp/hkmovie-deploy-scripts/nginx-static.conf" < deploy/nginx-static.conf
-vps "SITE_DOMAIN='$(echo "$SITE" | sed 's|https\?://||;s|/.*||')' bash /tmp/hkmovie-deploy-scripts/sync-nginx-conf.sh"
+echo "▶ 迁移站点目录布局（P0-02：父目录 + releases/current/shared；首迁幂等，旧 /home/web/html 保留）"
+echo "⚠️ 首迁会停止并重建 nginx，期间该容器承载的所有站点会短暂断服。"
+SITE_DOMAIN_VAL="$(echo "$SITE" | sed -E 's|^https?://||; s|/.*$||')"
+vps "mkdir -p /tmp/hkmovie-deploy-scripts"
+vps "cat > /tmp/hkmovie-deploy-scripts/sync-nginx-conf.sh" < deploy/sync-nginx-conf.sh
+vps "cat > /tmp/hkmovie-deploy-scripts/setup-slug-redirects.sh" < deploy/setup-slug-redirects.sh
+vps "cat > /tmp/hkmovie-deploy-scripts/nginx-static.conf" < deploy/nginx-static.conf
+vps "cat > /tmp/hkmovie-deploy-scripts/nginx-img.conf" < deploy/nginx-img.conf
+vps "cat > /tmp/hkmovie-deploy-scripts/migrate-site-layout.sh" < deploy/migrate-site-layout.sh
+vps "cat > /tmp/hkmovie-deploy-scripts/switch-release.mjs" < scripts/switch-release.mjs
+vps "SITE_DOMAIN='$SITE_DOMAIN_VAL' bash /tmp/hkmovie-deploy-scripts/migrate-site-layout.sh"
+echo "▶ 同步 nginx 站点配置（主域 + 图片子域，均指向父目录 current）"
+vps "SITE_DOMAIN='$SITE_DOMAIN_VAL' bash /tmp/hkmovie-deploy-scripts/sync-nginx-conf.sh"
 
 # ★ 2026-10-09：一次部署只重建一遍。
 #

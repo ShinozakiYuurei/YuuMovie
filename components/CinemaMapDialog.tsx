@@ -7,23 +7,7 @@ import type { MapTileStyle, TileCoords, TileDone } from '@/lib/map-tiles';
 import { loadLeaflet } from '@/lib/leaflet-loader';
 export { preloadLeaflet } from '@/lib/leaflet-loader';
 
-/**
- * 戲院地圖彈層（Esri World Street Map）
- *
- * Esri 瓦片使用 WGS-84 / Web Mercator，與戲院座標相同；地圖標記不需座標偏移。
- * 瓦片網路錯誤時會並行對沖至另一個官方節點，避免慢連線留下空白。
- * Leaflet 只在打開地圖時載入，避免把次要功能加入每位訪客的初始下載。
- *
- * ★ 深色主題（2026-09-30 用戶要求；2026-10-07 調成 Google Maps 深色模式）：
- *   站點是深色 / 淡粉雙主題（見 ThemeToggle.tsx），而地圖原本永遠是亮色 ——
- *   深色頁面上彈出一塊白底地圖，跟整個介面格格不入。
- *
- *   做法是「街道圖 + CSS 濾鏡」而不是換成深色底圖服務：
- *   Esri Canvas/World_Dark_Gray_Base 在香港 z17 以上沒有資料、Carto dark_all
- *   已要求 API key，兩者都會回傳佔位圖，而地圖預設 zoom 16、用戶會拉到 18。
- *   濾鏡方案語言與街道細節完全不變（仍是繁體），
- *   濾鏡細節見 lib/map-tiles.ts 的 DARK_TILE_FILTER。
- */
+/** 高德街道底圖使用 GCJ-02，深色濾鏡只作用於瓦片。 */
 
 /** Leaflet 的最小型別（只用到這幾個成員，不為它裝 300KB 的 @types） */
 interface LeafletMap {
@@ -64,11 +48,7 @@ export function CinemaMapDialog({
 
   const coord = CINEMA_COORD[cinemaId] ?? null;
 
-  /**
-   * GCJ-02 座標只用於高德外鏈；Esri 瓦片使用原始 WGS-84 座標。
-   *
-   * 香港 WGS-84 → GCJ-02 偏移約 595m；高德外鏈需轉換，Esri 標記與 Google 外鏈用原值。
-   */
+  // 高德底圖與外鏈共用 GCJ-02，Google 外鏈保留 WGS-84。
   const gcjCoord: [number, number] | null = coord
     ? wgs84ToGcj02(coord[0], coord[1])
     : null;
@@ -135,13 +115,13 @@ export function CinemaMapDialog({
 
         const markerBlue = '#4285f4';
 
-        const [mapLat, mapLon] = coord;
+        const [mapLat, mapLon] = gcjCoord;
 
         const map = L.map(boxRef.current, {
           center: [mapLat, mapLon],
           zoom: 16,
           zoomControl: true,
-          // Attribution is rendered in the dialog footer with the Esri source list.
+          // Attribution is rendered in the dialog footer with the AMap credit.
           attributionControl: false,
           // 手機上雙指縮放才不會被頁面滾動搶走
           tap: true,
@@ -222,14 +202,14 @@ export function CinemaMapDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--hkm-scrim)] p-4"
+      className="hkm-dialog fixed inset-0 z-[60] flex items-center justify-center bg-[var(--hkm-scrim)] p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`${name} 地圖`}
       onClick={onClose}
     >
       <div
-        className="hkm-panel flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl"
+        className="hkm-panel hkm-dialog__panel flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 標題列 */}
@@ -337,7 +317,7 @@ export function CinemaMapDialog({
             </>
           )}
           <span className="text-[11px] leading-relaxed text-fg-dim">
-            Sources: Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, (c) OpenStreetMap contributors, and the GIS User Community
+            © <a href="https://www.amap.com/" target="_blank" rel="noopener noreferrer">高德地圖</a>
           </span>
         </div>
       </div>

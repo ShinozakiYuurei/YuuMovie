@@ -12,7 +12,9 @@
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/hk-movie}"
-SITE_DIR="${SITE_DIR:-/home/web/html}"
+# P0-02：站点是父目录布局（SITE_ROOT/releases + current 指针），verify_site 看 current 指向的当前版本
+SITE_ROOT="${SITE_ROOT:-/home/web/hkmovie-site}"
+SITE_DIR="${SITE_DIR:-${SITE_ROOT}/current}"
 REPO="${REPO_URL:-git@github.com:ShinozakiYuurei/YuuMovie.git}"
 REF="${1:-main}"
 cd "$APP_DIR"
@@ -71,22 +73,26 @@ take_over() {
 # 发布后的结构自检。跳过重建的分支也要跑：版本没变不代表站点完好，
 # 上一轮演练就是被"已是目标版本"提前退出掩盖了死链检查没执行。
 verify_site() {
-  [ -f "$SITE_DIR/index.html" ] || die "$SITE_DIR/index.html 不存在，站点没同步出来"
+  # current 是符号链接：find/探针需要解析后的真实目录（默认 find 不跟进起点的 symlink）
+  [ -d "$SITE_DIR" ] || die "$SITE_DIR 不存在，站点没有可用的 current 版本"
+  local LIVE_DIR
+  LIVE_DIR="$(cd "$SITE_DIR" && pwd -P)" || die "无法解析 $SITE_DIR"
+  [ -f "$LIVE_DIR/index.html" ] || die "$SITE_DIR/index.html 不存在，站点没同步出来"
   local n rc=0 min
-  n=$(find "$SITE_DIR" -name '*.html' | wc -l)
+  n=$(find "$LIVE_DIR" -name '*.html' | wc -l)
   min="${MIN_HTML:-100}"
   log "线上 HTML 页数 $n"
   # 阈值可注入：真实站点 240+ 页，沙箱里的假构建只有几页。
   [ "$n" -gt "$min" ] || die "页数只有 $n，低于阈值 $min，站点疑似残缺"
   if [ -x bin/check-links ]; then
-    bin/check-links "$SITE_DIR" || rc=$?
+    bin/check-links "$LIVE_DIR" || rc=$?
     if [ "$rc" = "1" ]; then
       die "存在死链，判定发布不健康"
     elif [ "$rc" != "0" ]; then
       die "死链检查未能执行（exit $rc），不能当作通过"
     fi
   elif [ -f probe/check-published-links.mjs ]; then
-    node probe/check-published-links.mjs "$SITE_DIR" || rc=$?
+    node probe/check-published-links.mjs "$LIVE_DIR" || rc=$?
     if [ "$rc" = "1" ]; then
       die "存在死链，判定发布不健康"
     elif [ "$rc" != "0" ]; then
@@ -102,7 +108,7 @@ verify_site() {
   # 為什麼不能只靠人眼：這個 bug 編譯過、構建過、頁面 200，只有文案不對。
   if [ -f probe/check-nav-category.mjs ]; then
     rc=0
-    node probe/check-nav-category.mjs "$SITE_DIR" || rc=$?
+    node probe/check-nav-category.mjs "$LIVE_DIR" || rc=$?
     if [ "$rc" = "1" ]; then
       die "詳情頁歸屬與列表不一致，判定發布不健康"
     elif [ "$rc" != "0" ]; then
@@ -132,7 +138,7 @@ verify_site() {
   #   其他非零判定「檢查沒能執行」，不能默默放行。
   if [ -f probe/check-cinema-photos.mjs ]; then
     rc=0
-    node probe/check-cinema-photos.mjs "$SITE_DIR" || rc=$?
+    node probe/check-cinema-photos.mjs "$LIVE_DIR" || rc=$?
     if [ "$rc" = "1" ]; then
       die "戲院場館照清單與產物不一致，判定發布不健康"
     elif [ "$rc" != "0" ]; then
@@ -143,7 +149,7 @@ verify_site() {
   fi
   if [ -f probe/check-og-cards.mjs ]; then
     rc=0
-    node probe/check-og-cards.mjs "$SITE_DIR" || rc=$?
+    node probe/check-og-cards.mjs "$LIVE_DIR" || rc=$?
     if [ "$rc" = "1" ]; then
       die "分享卡片缺失或格式不對，判定發布不健康"
     elif [ "$rc" != "0" ]; then
@@ -160,7 +166,7 @@ verify_site() {
   #   （原先讀 group.primary.category，emperor 來源的片徽章寫 IIB、結構化數據寫「8.0」）。
   if [ -f probe/check-rating-badge.mjs ]; then
     rc=0
-    node probe/check-rating-badge.mjs "$SITE_DIR" || rc=$?
+    node probe/check-rating-badge.mjs "$LIVE_DIR" || rc=$?
     if [ "$rc" = "1" ]; then
       die "詳情頁級別顯示不一致（或與 JSON-LD 不符），判定發布不健康"
     elif [ "$rc" != "0" ]; then
@@ -198,6 +204,22 @@ else
 fi
 
 CUR=$(git rev-parse -q --verify HEAD 2>/dev/null || echo "")
+
+# 先检查目标树，避免旧重建脚本清空 /home/web/html 或覆盖 current。
+for helper in scripts/switch-release.mjs scripts/merge-shared.mjs scripts/verify-publish.mjs; do
+  git cat-file -e "$TARGET:$helper" 2>/dev/null || die "目标版本缺少 $helper，请使用 --site-rollback 回滚产物"
+done
+for marker in scripts/switch-release.mjs scripts/merge-shared.mjs HKMOVIE_INHERIT_LOCK; do
+  git grep -qF "$marker" "$TARGET" -- deploy/rebuild-static.sh || die "目标版本缺少 $marker，请使用 --site-rollback"
+done
+if git grep -qE '^[[:space:]]*(export[[:space:]]+)?SITE_DIR=|find .*SITE_DIR.*-delete' "$TARGET" -- deploy/rebuild-static.sh; then
+  die '目标重建脚本仍使用旧站目录，已停止检出'
+fi
+
+# 从工作区检查到发布结束持有同一把锁，避免定时器在 checkout 时读到混合版本。
+export LOCK_FILE="${LOCK_FILE:-/tmp/hk-movie-rebuild.lock}"
+exec 9>"$LOCK_FILE"
+flock -w "${LOCK_WAIT_SEC:-60}" 9 || { echo '部署未取得重建锁' >&2; exit 75; }
 
 # 線上實際發布過的版本（由本腳本第 5 步寫入 .deploy-info）。
 # ★ 必須放在 if 鏈**之外**：夾在 if 的 then 體與 elif 之間的那一行，
@@ -316,8 +338,8 @@ log "重建静态站（SCRAPE=${SCRAPE:-0} ENRICH=${ENRICH:-0} FORCE_REFRESH=${F
 REBUILD_OUT=$(mktemp)
 trap 'rm -f "$REBUILD_OUT"' EXIT
 set +e
-SCRAPE="${SCRAPE:-0}" ENRICH="${ENRICH:-0}" FORCE_REFRESH="${FORCE_REFRESH:-0}" ENRICH_OPTIONAL="${ENRICH_OPTIONAL:-0}" POSTER_ORIGIN="$POSTER_ORIGIN" \
-  eval "${REBUILD:-bash deploy/rebuild-static.sh}" 2>&1 | tee "$REBUILD_OUT"
+SCRAPE="${SCRAPE:-0}" ENRICH="${ENRICH:-0}" FORCE_REFRESH="${FORCE_REFRESH:-0}" ENRICH_OPTIONAL="${ENRICH_OPTIONAL:-0}" POSTER_ORIGIN="$POSTER_ORIGIN" SITE_ROOT="$SITE_ROOT" \
+  HKMOVIE_INHERIT_LOCK=1 eval "${REBUILD:-bash deploy/rebuild-static.sh}" 2>&1 | tee "$REBUILD_OUT"
 REBUILD_RC=${PIPESTATUS[0]}
 set -e
 [ "$REBUILD_RC" = "0" ] || die "重建失败（exit $REBUILD_RC），未发布"
@@ -328,9 +350,8 @@ fi
 # ---------- 5 自检 + 记录线上版本 ----------
 verify_site
 
-# 版本号写在工作区而不是站点目录：rebuild-static.sh 结尾会
-# find "$SITE_DIR" -mindepth 1 -delete，而定时器不跑本脚本，
-# 记在站点里的版本下一次抓取就被抹掉。
+# 版本号写在工作区而不是站点目录：每次发布是全新的 releases/<id> 目录，
+# 定时器不跑本脚本，记在站点里的版本不会更新也容易和代码版本混淆。
 printf '%s\t%s\t%s\n' "$TARGET" "$(git log -1 --format=%s | cut -c1-70)" "$(date -Iseconds)" \
   > "$APP_DIR/.deploy-info"
 log "线上版本 = ${TARGET:0:8}（记于 $APP_DIR/.deploy-info）"

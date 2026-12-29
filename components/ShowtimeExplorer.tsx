@@ -626,10 +626,12 @@ export function ShowtimeExplorer({
         </div>
 
         <div className={`${filtersOpen ? 'block' : 'hidden'} mt-3 sm:mt-0 sm:block`}>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="hkm-filter-grid grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
             <FilterDropdown placeholder={FILTER_LABELS.sources} options={facets.sources} selected={sel.sources} onChange={setDim('sources')} />
             <FilterDropdown placeholder={FILTER_LABELS.versions} options={facets.versions} selected={sel.versions} onChange={setDim('versions')} />
-            <FilterDropdown placeholder={FILTER_LABELS.languages} options={facets.languages} selected={sel.languages} onChange={setDim('languages')} />
+            {facets.languages.length > 0 && (
+              <FilterDropdown placeholder={FILTER_LABELS.languages} options={facets.languages} selected={sel.languages} onChange={setDim('languages')} />
+            )}
             <FilterDropdown placeholder={FILTER_LABELS.regions} options={facets.regions} selected={sel.regions} onChange={setDim('regions')} />
             <FilterDropdown placeholder={FILTER_LABELS.districts} options={districtOptions} selected={sel.districts} onChange={setDim('districts')} />
             {facets.payments.length > 0 && (

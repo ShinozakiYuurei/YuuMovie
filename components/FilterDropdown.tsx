@@ -158,11 +158,19 @@ export function FilterDropdown({
       }
       place();
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        btnRef.current?.focus();
+      }
+    };
     window.addEventListener('scroll', onScrollOrResize);
     window.addEventListener('resize', onScrollOrResize);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('scroll', onScrollOrResize);
       window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [open, place, mobile]);
 
@@ -217,6 +225,8 @@ export function FilterDropdown({
               type="button"
               aria-pressed={on}
               onClick={() => toggle(o.value)}
+              role="option"
+              aria-selected={on}
               className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition hover:bg-veil-strong"
             >
               <span
@@ -309,12 +319,12 @@ export function FilterDropdown({
               <strong>{placeholder}</strong>
               <button type="button" onClick={() => setOpen(false)}>完成</button>
             </div>
-            <div className="min-h-0 overflow-y-auto overscroll-contain p-2">{items}</div>
+            <div role="listbox" aria-multiselectable="true" aria-label={placeholder} className="min-h-0 overflow-y-auto overscroll-contain p-2">{items}</div>
           </dialog>
         ) : pos && (
           <>
             <div className="fixed inset-0 z-[45]" onClick={() => setOpen(false)} aria-hidden />
-            <div ref={menuRef}
+            <div ref={menuRef} role="listbox" aria-multiselectable="true" aria-label={placeholder}
               style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxH }}
               className="hkm-glass-pop fixed z-[60] overflow-y-auto overscroll-contain rounded-xl p-1.5">
               {items}

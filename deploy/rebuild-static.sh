@@ -6,7 +6,11 @@
 #       nginx 直接服务 out/ 的纯 HTML，不再有 Node 常驻进程。
 #       因此数据更新后**必须重建**才能让线上看到新数据。
 #
-# 流程：抓取 → 校验 → 重建静态站点 → 同步到 nginx 目录
+# 流程：抓取 → 校验 → 重建静态站点 → P0-02 原子发布（releases/<id> + current 指针 + shared 旧资源池）
+#   - 产物先在同一文件系统的 ${RELEASES_DIR}/.staging-<id> 准备，并在合并任何旧资源之前做 P0-01 校验
+#   - 通过后定稿 releases/<id>、把资源硬链接进 shared/、原子切换 current 符号链接
+#   - 切换后做健康检查（含本机 nginx 实测）；失败自动把 current 回滚到上一版并保留旧站可用
+#   - 回滚入口：bash deploy/rebuild-static.sh --rollback [<release-id>]
 #
 # ★ 2026-09-19 修复：本脚本原先**不含抓取**，但两个 systemd 定时器
 #   （hk-movie-scrape-light / -heavy）的 ExecStart 都指向这里 ——
@@ -21,6 +25,7 @@
 #       SCRAPE=0 bash /opt/hk-movie/deploy/rebuild-static.sh   # 跳过院线抓取
 #       ENRICH=1 FORCE_REFRESH=1 SCRAPE=0 POSTERS=0 bash deploy/rebuild-static.sh  # 刷评分后重建
 #       POSTERS=0 bash /opt/hk-movie/deploy/rebuild-static.sh  # 跳过海报本地化
+#       bash /opt/hk-movie/deploy/rebuild-static.sh --rollback # 只回滚站点到上一版（不构建）
 #
 #   2026-09-19 同时加了 flock 串行锁（见下）。
 #   2026-09-19 又加海报本地化（第 1.7 步）：页面引用 /posters/*.webp，
@@ -33,12 +38,23 @@ set -euo pipefail
 LOCK_FILE="${LOCK_FILE:-/tmp/hk-movie-rebuild.lock}"
 LOCK_WAIT_SEC="${LOCK_WAIT_SEC:-0}"
 LOCK_BUSY_EXIT="${LOCK_BUSY_EXIT:-0}"
+# --rollback 是应急入口：锁被定时重建占用时默认等 60s（等不到以 75 明确失败），
+# 不能沿用“忙则 exit 0”的默认语义，否则看起来回滚成功其实什么也没做。
+if [ "${1:-}" = "--rollback" ] && [ "${LOCK_WAIT_SEC}" = "0" ]; then
+  LOCK_WAIT_SEC=60
+  LOCK_BUSY_EXIT=75
+fi
 [[ "${LOCK_WAIT_SEC}" =~ ^[0-9]+$ && "${LOCK_BUSY_EXIT}" =~ ^[0-9]+$ ]] || {
   echo "✖ LOCK_WAIT_SEC / LOCK_BUSY_EXIT 必须是非负整数" >&2
   exit 2
 }
 [ "${LOCK_BUSY_EXIT}" -le 255 ] || { echo "✖ LOCK_BUSY_EXIT 最大为 255" >&2; exit 2; }
-exec 9>"${LOCK_FILE}"
+if [ "${HKMOVIE_INHERIT_LOCK:-0}" = 1 ]; then
+  [ /proc/self/fd/9 -ef "$LOCK_FILE" ] || { echo '未继承部署锁' >&2; exit 75; }
+  unset HKMOVIE_INHERIT_LOCK
+else
+  exec 9>"${LOCK_FILE}"
+fi
 if [ "${LOCK_WAIT_SEC}" -gt 0 ]; then
   LOCKED=0
   flock -w "${LOCK_WAIT_SEC}" 9 || LOCKED=$?
@@ -48,18 +64,166 @@ else
 fi
 if [ "${LOCKED}" -ne 0 ]; then
   echo "⚠️ 另一個重建正在進行；等待 ${LOCK_WAIT_SEC}s 后仍未释放锁，本次退出（数据不受影响）"
+  if [ "${1:-}" = --rollback ]; then exit 75; fi
   exit "${LOCK_BUSY_EXIT}"
 fi
 
 APP_DIR="${APP_DIR:-/opt/hk-movie}"
-SITE_DIR="${SITE_DIR:-/home/web/html}"
+# ★ P0-02 原子发布布局：nginx 容器挂载父目录 SITE_ROOT，里面是 releases/ + current/previous + shared/。
+#   本脚本不再写旧扁平站点目录（/home/web/html）；首次迁移由 deploy/migrate-site-layout.sh 完成。
+SITE_ROOT="${SITE_ROOT:-/home/web/hkmovie-site}"
+RELEASES_DIR="${RELEASES_DIR:-${SITE_ROOT}/releases}"
+SHARED_DIR="${SHARED_DIR:-${SITE_ROOT}/shared}"
+CURRENT_LINK="${CURRENT_LINK:-${SITE_ROOT}/current}"
+PREVIOUS_LINK="${PREVIOUS_LINK:-${SITE_ROOT}/previous}"
+RELEASE_KEEP="${RELEASE_KEEP:-5}"
+SHARED_RETENTION_DAYS="${SHARED_RETENTION_DAYS:-30}"
 SITE_URL="${SITE_URL:-https://hkmovie.yuurei.de}"
 # 图片子域（可选）：设为灰云子域可让海报直连香港，实测快 2.3–5.8 倍。
 # 留空则海报保持同源 /posters/*.webp（默认，行为不变）。
 POSTER_ORIGIN="${POSTER_ORIGIN:-}"
 SERVICE_USER="${SERVICE_USER:-hkmovie}"
+# 切换后健康检查：
+#   POST_SWITCH_HTTP_CHECK=1（默认）  通过本机 nginx 实测 / 与 /showing/，响应须 200 且与新 release 字节一致
+#   POST_SWITCH_HTTP_CHECK=0          关闭 HTTP 探测（仅用于没有 nginx 的环境）
+#   POST_SWITCH_HTTP_BASE=<url>       覆盖探测地址（如 http://127.0.0.1:18080）；默认 https://<SITE_URL 域名> 并 --resolve 127.0.0.1
+#   POST_SWITCH_CHECK_CMD=<cmd>       追加自定义检查命令，非零即判失败并自动回滚
+POST_SWITCH_HTTP_CHECK="${POST_SWITCH_HTTP_CHECK:-1}"
+POST_SWITCH_HTTP_BASE="${POST_SWITCH_HTTP_BASE:-}"
+POST_SWITCH_CHECK_CMD="${POST_SWITCH_CHECK_CMD:-}"
+SITE_HTTP_HOST=$(printf '%s' "${SITE_URL}" | sed 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#/.*##')
 
 cd "${APP_DIR}"
+
+# ---------- 发布/回滚公共函数（P0-02）----------
+release_now_id() { # 打印 current 指向的 release id；无则空
+  node scripts/switch-release.mjs --root "${SITE_ROOT}" --current 2>/dev/null || true
+}
+
+release_prev_id() { # 打印 previous 指向的 release id；无则空
+  node scripts/switch-release.mjs --root "${SITE_ROOT}" --previous 2>/dev/null || true
+}
+
+http_probe() { # <path> <body-out-file>；打印 HTTP 状态码（失败为 000）
+  local path="$1" out="$2" code
+  if [ -n "${POST_SWITCH_HTTP_BASE}" ]; then
+    code=$(curl -ksS -m 10 -o "${out}" -w '%{http_code}' "${POST_SWITCH_HTTP_BASE%/}${path}" 2>/dev/null || true)
+  else
+    code=$(curl -sk -m 10 -o "${out}" -w '%{http_code}' --resolve "${SITE_HTTP_HOST}:443:127.0.0.1" \
+      "https://${SITE_HTTP_HOST}${path}" 2>/dev/null || true)
+  fi
+  printf '%s' "${code:-000}"
+}
+
+post_switch_check() { # 0 = 通过；非 0 = 失败（打印原因）
+  local err=0 cur code tmp f pair _path _file
+  cur=$(release_now_id)
+  if [ "${cur}" != "${RELEASE_ID}" ]; then
+    echo "  ✖ current 指向 ${cur:-<无>}，期望 ${RELEASE_ID}"
+    err=1
+  fi
+  for f in index.html showing/index.html upcoming/index.html cinema/index.html .publish-stats.json; do
+    # 首迁封存的旧站可能早于发布清单，仍须校验入口页与 HTTP 内容。
+    if [[ $f == .publish-stats.json && $RELEASE_ID == legacy-* && ! -e $CURRENT_LINK/$f ]]; then
+      continue
+    fi
+    if [ ! -s "${CURRENT_LINK}/${f}" ]; then
+      echo "  ✖ ${CURRENT_LINK}/${f} 缺失或为空"
+      err=1
+    fi
+  done
+  if [ -n "${POST_SWITCH_CHECK_CMD}" ]; then
+    if ! bash -c "${POST_SWITCH_CHECK_CMD}" >/dev/null 2>&1; then
+      echo "  ✖ 自定义切换后检查失败：POST_SWITCH_CHECK_CMD=${POST_SWITCH_CHECK_CMD}"
+      err=1
+    fi
+  fi
+  if [ "${POST_SWITCH_HTTP_CHECK}" = "1" ]; then
+    tmp="$(mktemp)"
+    for pair in "/:index.html" "/showing/:showing/index.html"; do
+      _path="${pair%%:*}"
+      _file="${pair#*:}"
+      code=$(http_probe "${_path}" "${tmp}")
+      if [ "${code}" != "200" ] || ! cmp -s "${tmp}" "${CURRENT_LINK}/${_file}"; then
+        echo "  ✖ nginx 探测 ${_path} 失败：HTTP ${code}（期望 200 且与 ${RELEASE_ID}/${_file} 字节一致）"
+        err=1
+      fi
+    done
+    rm -f "${tmp}"
+  fi
+  return "${err}"
+}
+
+rollback_switch() { # 把 current 切回 OLD_CURRENT 并恢复 OLD_PREVIOUS（首次发布失败则撤销 current）
+  local old="${OLD_CURRENT:-}" oldprev="${OLD_PREVIOUS:-}" actual
+  echo "↩ 开始回滚 current 到上一版：${old:-<无>}（previous=${oldprev:-none}）" >&2
+  if [ -n "${old}" ]; then
+    if ! node scripts/switch-release.mjs --root "${SITE_ROOT}" --to "${old}" --previous "${oldprev:-none}" >/dev/null; then
+      echo "  ✖ 回滚切换失败，请立即人工介入：node scripts/switch-release.mjs --root '${SITE_ROOT}' --to '${old}'" >&2
+      return 1
+    fi
+  else
+    node scripts/switch-release.mjs --root "${SITE_ROOT}" --to none --previous "${oldprev:-none}" >/dev/null || return 1
+  fi
+  actual=$(release_now_id)
+  if [ "$actual" != "$old" ] || [ "$(release_prev_id)" != "$oldprev" ]; then
+    echo "  ✖ 回滚指针校验失败：current=$actual previous=$(release_prev_id)" >&2
+    return 1
+  fi
+  if [ -n "$old" ] && [ "${POST_SWITCH_HTTP_CHECK}" = "1" ]; then
+    local POST_SWITCH_CHECK_CMD='' RELEASE_ID="$old"
+    post_switch_check >&2 || { echo "  ✖ 回滚后健康检查失败" >&2; return 1; }
+  fi
+  echo "  回滚完成：current=$actual previous=$oldprev" >&2
+}
+
+prune_releases() { # 保留最新 RELEASE_KEEP 个 + current + previous；清理遗留 staging
+  local keep="${RELEASE_KEEP}" cur prev id kept=0 removed=0 d
+  cur=$(release_now_id)
+  prev=$(release_prev_id)
+  for d in "${RELEASES_DIR}"/.staging-*; do
+    [ -e "${d}" ] || continue
+    rm -rf -- "${d}"
+  done
+  [ "${keep}" -ge 1 ] 2>/dev/null || keep=5
+  local -a ids=()
+  mapfile -t ids < <(ls -1 "${RELEASES_DIR}" 2>/dev/null | grep -v '^\.' | LC_ALL=C sort -r)
+  for id in "${ids[@]}"; do
+    [ -n "${id}" ] || continue
+    kept=$((kept + 1))
+    if [ "${id}" = "${cur}" ] || [ "${id}" = "${prev}" ] || [ "${kept}" -le "${keep}" ]; then
+      continue
+    fi
+    rm -rf -- "${RELEASES_DIR:?}/${id}"
+    removed=$((removed + 1))
+  done
+  echo "  版本保留：最新 ${keep} 个 + current(${cur:-无}) + previous(${prev:-无})；清理旧版本 ${removed} 个"
+}
+
+# ---------- 运维入口：只回滚站点版本，不构建、不抓取 ----------
+#   bash deploy/rebuild-static.sh --rollback            # current 与 previous 互换（回上一版）
+#   bash deploy/rebuild-static.sh --rollback <id>       # 切到指定 release id
+if [ "${1:-}" = "--rollback" ]; then
+  echo "▶ 回滚站点 current $(date -Iseconds)"
+  if [ -n "${2:-}" ]; then
+    node scripts/switch-release.mjs --root "${SITE_ROOT}" --to "$2" || exit 1
+  else
+    node scripts/switch-release.mjs --root "${SITE_ROOT}" --rollback || exit 1
+  fi
+  RELEASE_ID=$(release_now_id)
+  if [ -z "${RELEASE_ID}" ]; then
+    echo "✖ 回滚后 current 无法解析" >&2
+    exit 1
+  fi
+  if ! post_switch_check; then
+    echo "✖ 回滚后健康检查未通过（current=${RELEASE_ID}），请人工检查" >&2
+    exit 1
+  fi
+  echo "✅ 站点已回滚到 ${RELEASE_ID}（previous=$(release_prev_id || echo 无)）"
+  exit 0
+fi
+
+
 # 保证 Go 二进制存在（优先使用 bin/，未编译时自动构建）
 ensure_go_bins() {
   mkdir -p "${APP_DIR}/bin"
@@ -238,6 +402,9 @@ else
 fi
 
 echo "▶ 构建中（约 90 秒）..."
+# 记录构建开始时刻（毫秒）：发布前校验用它核对产物里内嵌的场次没有多出构建前就已过期的项。
+BUILD_STARTED_MS=$(( $(date +%s) * 1000 ))
+export HKMOVIE_BUILD_AT_MS="$BUILD_STARTED_MS"
 rm -rf "${APP_DIR}/out"
 export NEXT_PUBLIC_SITE_URL="${SITE_URL}"
 # ★ 图片子域（可选）：设了就指向灰云子域（直连香港），不设则保持同源。
@@ -249,71 +416,88 @@ export NEXT_PUBLIC_POSTER_ORIGIN="${POSTER_ORIGIN:-}"
 npm run build
 echo "  HTML 页数: $(find out -name '*.html' | wc -l)"
 
-# ---------- 2.5 发布前快照上一版产物 ----------
-# 下面第 3 步是 find -mindepth 1 -delete + 同步新产物，旧版页面一旦清掉就找不回。
-# 快照放在同步之前，部署、定时抓取、评分刷新每条发布路径都自动留一份上一版整站，
-# 新版本有问题或发布中途翻车时能直接拿回来。
-#
-# 用 cp -al 硬链接快照：瞬时完成、不复制数据，也没有 cp -a 全量拷贝的 I/O。
-# 注意硬链接在这里省的是快照那一刻的复制成本，不是稳态磁盘：每次发布都是整站重建
-# （tar 解包全新 inode），每份快照会钉住约 100M 数据块，KEEP=5 时稳态占用上限约 500M
-# （站点 108M，其中大头是海报），磁盘余量 6.8G 可承受。
-# 前提是快照目录与 SITE_DIR 在同一文件系统（都在 /dev/vda1）；跨文件系统时 cp -al
-# 会整体失败 → 回退成普通 cp -a（代价同上，且慢几秒）。
-# 滚动保留最近 SNAPSHOT_KEEP 份；非致命：快照失败只警告，不阻断本次发布。
-SNAPSHOT_DIR="${SNAPSHOT_DIR:-${APP_DIR}/.snapshots}"
-SNAPSHOT_KEEP="${SNAPSHOT_KEEP:-5}"
-if [ "${SNAPSHOT:-1}" = "1" ] && [ -d "${SITE_DIR}" ] && [ -n "$(ls -A "${SITE_DIR}" 2>/dev/null)" ]; then
-  echo "▶ 快照上一版产物..."
-  SNAP="${SNAPSHOT_DIR}/$(date +%Y%m%d-%H%M%S)"
-  # flock 已保证同一时刻只有一次重建；同一秒内的第 2、3 份…加递增序号。
-  # ★ 不能只查「基名是否存在」就复用它（2026-10-04 实测踩坑）：上一秒的快照可能
-  #   已被轮转回收，基名空出来 —— 复用后名字按字典序排到带后缀兄弟之前，
-  #   紧接着的轮转会把这份新快照当最旧的删掉。所以只要这一秒还有任何快照，
-  #   就续接最大后缀 +1，基名一去不回头；后缀递增保证同秒内字典序 = 时间序。
-  #   （跨秒排序天然成立：时间戳宽度固定，下一秒的名字严格大于上一秒全部名字。）
-  if ls -1 "${SNAPSHOT_DIR}" 2>/dev/null | grep -q "^$(basename "${SNAP}")\(-[0-9]\+\)\?$"; then
-    _snapbase=$(basename "${SNAP}")
-    _snapmax=$(ls -1 "${SNAPSHOT_DIR}" 2>/dev/null | grep -o "^${_snapbase}-[0-9]\+$" | cut -d- -f3 | sort -n | tail -1)
-    SNAP="${SNAPSHOT_DIR}/${_snapbase}-$(( ${_snapmax:-0} + 1 ))"
-  fi
-  if mkdir -p "${SNAP}" && cp -al "${SITE_DIR}/." "${SNAP}/" 2>/dev/null; then
-    echo "  已快照到 ${SNAP}（硬链接）"
-  elif cp -a "${SITE_DIR}/." "${SNAP}/" 2>/dev/null; then
-    echo "  硬链接快照失败（跨文件系统？），已全量拷贝到 ${SNAP}"
-  else
-    rm -rf "${SNAP}"
-    echo "  ⚠️ 快照失败，本次发布不留档（不影响发布）"
-  fi
-  # cp -al 会把站点目录自身的旧 mtime 带到快照目录上（实测），恢复成创建时刻，
-  # 免得人看目录时间时被误导
-  if [ -d "${SNAP}" ]; then
-    touch "${SNAP}"
-  fi
-  # 轮转：目录名即时间戳，按名字排序 = 时间排序，tail 丢弃第 KEEP+1 份起的旧快照。
-  # ★ 不能用 ls -t（2026-10-04 实测踩坑）：cp -a 会把源目录自身的 mtime 原样带到
-  #   快照目录上，各快照的 mtime 反映的是「站点目录上次被改的时间」而非创建时间；
-  #   源目录 mtime 不变时（只覆写文件内容）所有快照 mtime 全部相同，
-  #   ls -t 遇相同 mtime 退化为名字升序 —— tail 別掉的是最新的那份而不是最旧的。
-  # ★ 也不能用带尾斜杠的 glob 排序（同日实测踩坑）：'/' 字节大于后缀 '-'，
-  #   同一秒的首份（无后缀，最旧）会排到带后缀的兄弟之后，删的又不对 ——
-  #   用 ls -1 裸名 + LC_ALL=C 按字节排序：前缀名排在前（更旧），后缀递增在后。
-  [ "${SNAPSHOT_KEEP}" -ge 1 ] 2>/dev/null || SNAPSHOT_KEEP=5
-  ls -1 "${SNAPSHOT_DIR}" 2>/dev/null | LC_ALL=C sort -r | tail -n +$((SNAPSHOT_KEEP + 1)) | while IFS= read -r old; do
-    rm -rf "${SNAPSHOT_DIR:?}/${old}"
+# ---------- 2.1 在发布父目录（同一文件系统）准备新版本 staging ----------
+# 新版本绝不在线上当前版本目录里就地覆盖：把 out/ 移到 ${RELEASES_DIR}/.staging-<id>，
+# 校验、合并 shared 全部在 staging 上完成后，才用原子 rename 换 current 指针。
+mkdir -p "${RELEASES_DIR}" "${SHARED_DIR}"
+# 清掉上次异常中断留下的 staging（flock 已保证此刻没有别的发布在跑）
+for _d in "${RELEASES_DIR}"/.staging-*; do
+  [ -e "${_d}" ] || continue
+  rm -rf -- "${_d}"
+done
+RELEASE_ID="$(date +%Y%m%d-%H%M%S)"
+if [ -e "${RELEASES_DIR}/${RELEASE_ID}" ] || [ -e "${RELEASES_DIR}/.staging-${RELEASE_ID}" ]; then
+  _n=1
+  while [ -e "${RELEASES_DIR}/${RELEASE_ID}-${_n}" ] || [ -e "${RELEASES_DIR}/.staging-${RELEASE_ID}-${_n}" ]; do
+    _n=$((_n + 1))
   done
-else
-  echo "▶ SNAPSHOT=0 或站点目录为空，跳过快照"
+  RELEASE_ID="${RELEASE_ID}-${_n}"
+fi
+STAGE="${RELEASES_DIR}/.staging-${RELEASE_ID}"
+mv "${APP_DIR}/out" "${STAGE}"
+echo "▶ 新版本 ${RELEASE_ID}：已准备到 ${STAGE}（HTML $(find "${STAGE}" -name '*.html' | wc -l) 页）"
+
+# ---------- 2.2 发布前产物完整性硬校验（P0-01）----------
+# ★ 校验只看**这一版自己的 staging**（--out-dir ${STAGE}）：shared/ 的旧哈希资源、
+#   上一版 release 都还没有参与，缺资源/缺场次必须由本版产物自己满足 —— 防止旧资源
+#   把 01 校验「补绿」。基线对比读 current 指向的上一版 release（不含 staging）。
+# 校验通过前不碰 shared、不碰 current、不 reload nginx；失败时线上保持上一版。
+#
+# 校验项（详见 scripts/verify-publish.mjs 头部说明）：
+#   - 首页 / 上映列表 / 待映列表 / 戏院列表存在且未截断，列表链接目标页都存在
+#   - 电影详情页与各院线戏院页样本结构完整
+#   - 全部 HTML 引用的 CSS / JS / 图片（含同源与 POSTER_ORIGIN 子域的 /posters、/og、
+#     /cinemas、字体）以及 CSS 内 url() 指向的文件都存在且非空
+#   - 戏院页内嵌场次数与 data/shows.json 当前有效场次逐家对账
+#   - 与上一版 release（.publish-stats.json 含各场 startAt，旧站无清单时解析上版戏院页 HTML）
+#     逐院线、逐戏院按「上版当前仍有效的场次」比较：清零（上版仅 1–4 场也算）或暴跌即判失败，
+#     上版场次已自然过期则不计入；非空旧站无法解析基线时默认中止并提示显式覆盖
+# 应急开关：ALLOW_PREV_DROP=1 可显式跳过最后一项数量对比（其余检查仍然强制执行）。
+echo "▶ 发布前校验产物完整性..."
+if ! node scripts/verify-publish.mjs \
+  --app-dir "${APP_DIR}" \
+  --out-dir "${STAGE}" \
+  --site-dir "${CURRENT_LINK}" \
+  --site-url "${SITE_URL}" \
+  --poster-origin "${POSTER_ORIGIN:-}" \
+  --build-started-ms "${BUILD_STARTED_MS}"; then
+  rm -rf -- "${STAGE}"
+  echo "✖ 发布前校验未通过：产物不完整或场次数据异常，发布已中止（线上 current 未被改动，保持上一版）" >&2
+  exit 1
 fi
 
-# ---------- 3. 同步到 nginx 静态目录 ----------
-# 同样：清空内容但保留目录本身（保持 inode 不变）
-echo "▶ 同步到 ${SITE_DIR} ..."
-find "${SITE_DIR}" -mindepth 1 -delete
-tar -cf - -C out . | tar -xf - -C "${SITE_DIR}"
-echo "  HTML 页数: $(find "${SITE_DIR}" -name '*.html' | wc -l)"
+# ---------- 2.3 定稿 release 目录（staging → releases/<id>，同文件系统 rename）----------
+RELEASE_DIR="${RELEASES_DIR}/${RELEASE_ID}"
+mv "${STAGE}" "${RELEASE_DIR}"
+GIT_SHA=$(git -C "${APP_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)
+cat > "${RELEASE_DIR}/.release.json" <<EOF
+{"id":"${RELEASE_ID}","createdAt":"$(date -Iseconds)","gitSha":"${GIT_SHA}","siteUrl":"${SITE_URL}","posterOrigin":"${POSTER_ORIGIN:-}"}
+EOF
+echo "  release 目录：${RELEASE_DIR}"
 
-# ---------- 3.5 旧 slug 的 301 映射表 ----------
+# ---------- 2.4 合并旧哈希资源到 shared/（切换前，仍不改 current）----------
+# 只把资源目录硬链接进 shared（已存在的同名文件保留 shared 旧副本，服务时 current 优先）；
+# 新 release 目录本身仍是完整自包含的一份，01 校验刚在合并前确认过它不缺文件。
+echo "▶ 合并资源到 ${SHARED_DIR}/（保留旧哈希资源）..."
+node scripts/merge-shared.mjs --root "${SITE_ROOT}" --release "${RELEASE_ID}" --retention-days "${SHARED_RETENTION_DAYS}"
+
+# ---------- 2.5 原子切换 current ----------
+OLD_CURRENT=$(release_now_id)
+OLD_PREVIOUS=$(release_prev_id)
+echo "▶ 原子切换 current：${OLD_CURRENT:-<无>} → ${RELEASE_ID}"
+node scripts/switch-release.mjs --root "${SITE_ROOT}" --to "${RELEASE_ID}" >/dev/null
+
+# ---------- 2.6 切换后健康检查 + 失败自动回滚 ----------
+# 检查：current 指向新版本、关键入口页与基线非空、可选自定义命令、本机 nginx 实际
+# 返回的 / 与 /showing/ 必须 200 且与新 release 文件逐字节一致（防止句柄缓存/挂载问题）。
+echo "▶ 切换后健康检查..."
+if ! post_switch_check; then
+  rollback_switch || true
+  exit 1
+fi
+echo "  current=${RELEASE_ID} 文件与 nginx 探测均正常"
+
+# ---------- 2.7 旧 slug 的 301 映射表 ----------
 # 详情页 slug 取「组内场次最多的条目」，代表条目换人（分组规则修正、
 # 场次此消彼长）时旧网址会 404 —— 实测 2026-10-04 修完分组 bug 就撞上。
 # 这张表从当前数据纯推导（条目 slug 稳定，变的只是谁当代表），
@@ -321,7 +505,7 @@ echo "  HTML 页数: $(find "${SITE_DIR}" -name '*.html' | wc -l)"
 #
 # ★ 非致命：生成失败就沿用上一版表（文件是原子替换，不会留半截）。
 #   注意**不能**在失败时删掉它 —— 站点 conf 里是精确路径 include，
-#   文件没了 nginx 直接起不来，而这个容器还带着另外三个站。
+#   文件没了 nginx 直接起不来，而这个容器还带着另外几个站。
 if [ "${SLUG_REDIRECTS:-1}" = "1" ]; then
   echo "▶ 生成旧 slug 的 301 映射表..."
   REDIRECT_OUT="${REDIRECT_DIR:-/home/web/conf.d/redirects}/hkmovie-slug-redirects.map" \
@@ -331,18 +515,36 @@ else
   echo "▶ SLUG_REDIRECTS=0，跳过映射表生成"
 fi
 
-# ---------- 4. 重载 nginx ----------
-# ★ 不能写成 `nginx -t && nginx -s reload`（2026-10-04 实际踩到）：
-#   在 `set -e` 下，&& 列表中非末尾命令的失败是**豁免**的 ——
+# ---------- 2.8 重载 nginx（映射表要 reload 才生效；切 current 符号链接本身不需要）----------
+# ★ 不能写成 nginx -t && nginx -s reload（2026-10-04 实际踩到）：
+#   在 set -e 下，&& 列表中非末尾命令的失败是**豁免**的 ——
 #   nginx -t 失败后 reload 被跳过，脚本却继续打印「✅ 完成」。
 #   当时的情况是 map 表太长（键 108 字符 > 默认 bucket 64）导致 -t 失败，
 #   线上带着一份**坏的磁盘配置**继续跑，只要容器重启就会连带把
 #   komari / jpstage / imgmove 一起弄挂。现在显式判断，失败就非零退出。
 if docker exec nginx nginx -t 2>&1 | tail -3 | sed 's/^/  /'; then
-  docker exec nginx nginx -s reload
+  if ! docker exec nginx nginx -s reload; then
+    echo "✖ nginx reload 失败，回滚站点版本" >&2
+    rollback_switch || true
+    exit 1
+  fi
 else
-  echo "✖ nginx 配置检查失败，未 reload（站点仍在用旧配置运行，但磁盘上的配置是坏的）" >&2
+  echo "✖ nginx 配置检查失败，未 reload（运行中的 nginx 仍用旧配置；磁盘上的配置是坏的）" >&2
   echo "  请先修好配置再重建；映射表异常时可用 SLUG_REDIRECTS=0 跳过生成。" >&2
+  rollback_switch || true
   exit 1
 fi
-echo "✅ 完成 $(date -Iseconds)"
+
+# ---------- 2.9 reload 后再实测一次（新 worker 生效后）----------
+if [ "${POST_SWITCH_HTTP_CHECK}" = "1" ]; then
+  if ! post_switch_check; then
+    echo "✖ reload 后健康检查失败，回滚站点版本" >&2
+    rollback_switch || true
+    exit 1
+  fi
+fi
+
+# ---------- 2.10 轮转旧 release（保留最新 RELEASE_KEEP 个 + current + previous）----------
+prune_releases
+
+echo "✅ 完成 $(date -Iseconds)（release ${RELEASE_ID}，上一版 ${OLD_CURRENT:-<无>}）"

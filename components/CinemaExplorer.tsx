@@ -154,13 +154,13 @@ export function CinemaExplorer({ rows, facets }: { rows: CinemaRow[]; facets: Ci
         className="hkm-panel-sticky mb-6 rounded-2xl p-3 sm:sticky sm:z-40 sm:p-4"
         style={{ top: 'var(--hkm-header-h)' }}
       >
-        <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight text-fg">
             <span aria-hidden className="hkm-accent-bar" />
             篩選
           </h2>
-          <span className="text-xs text-fg-muted">同類可多選（或），跨類需同時符合（且）</span>
-          <span className="ml-auto flex items-center gap-2">
+          <span className="w-full text-xs text-fg-muted sm:w-auto">同類可多選（或），跨類需同時符合（且）</span>
+          <span className="flex w-full items-center justify-between gap-2 sm:ml-auto sm:w-auto sm:justify-end">
             <span className="tabular-nums text-xs text-fg-soft">
               {filtered.length} / {rows.length} 間
             </span>
@@ -182,7 +182,7 @@ export function CinemaExplorer({ rows, facets }: { rows: CinemaRow[]; facets: Ci
          *   右側空出三格。sm 降到 3 欄是為了 640px 寬時每個下拉仍有
          *   約 190px（「所有支付方式」放得下），lg 才鋪滿一行。
          */}
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="hkm-filter-grid grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
           <FilterDropdown
             placeholder="所有院線"
             options={facets.sources}
