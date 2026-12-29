@@ -54,13 +54,60 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
  */
 const THEME_SCRIPT = `(function(){try{
 var t=localStorage.getItem('hkm-theme');
-if(t==='light')t='pink';
+if(t==='light')localStorage.setItem('hkm-theme','pink');
 if(t!=='dark'&&t!=='pink')t='pink';
 document.documentElement.dataset.theme=t;
 document.documentElement.classList.toggle('dark',t==='dark');
 var m=document.querySelector('meta[name="theme-color"]');
-if(m)m.setAttribute('content',t==='dark'?'#111113':'#FCEEF3');
+if(m)m.setAttribute('content',t==='dark'?'#111113':'#fff3f6');
 }catch(e){}})();`;
+
+// Register before the first paint, including when restoring a document from bfcache.
+const POSTER_SCRIPT = String.raw`(() => {
+  const card = event => event.target.closest?.('a[data-home-film]');
+  const prefetched = new Set();
+  function prefetch(event) {
+    const link = card(event);
+    if (!link || prefetched.has(link.href) || navigator.connection?.saveData) return;
+    prefetched.add(link.href);
+    const hint = document.createElement('link');
+    hint.rel = 'prefetch';
+    hint.href = link.href;
+    document.head.append(hint);
+  }
+  document.addEventListener('focusin', prefetch);
+  document.addEventListener('pointerover', event => {
+    if (event.pointerType === 'mouse') prefetch(event);
+  });
+  document.addEventListener('click', event => {
+    const img = card(event)?.querySelector('[data-poster-image]');
+    if (img?.naturalWidth) {
+      try { sessionStorage.setItem('hkm-poster', img.currentSrc); } catch {}
+    }
+  });
+  function transition(event) {
+    const view = event.viewTransition;
+    if (!view) return;
+    const activation = event.activation || window.navigation?.activation;
+    const from = activation?.from?.url;
+    const to = activation?.entry?.url;
+    if (!from || !to) return view.skipTransition();
+    const a = new URL(from).pathname;
+    const b = new URL(to).pathname;
+    const film = a === '/' ? b : b === '/' ? a : '';
+    const match = film.match(/^\/movie\/([^/]+)\/?$/);
+    if (!match || matchMedia('(prefers-reduced-motion: reduce)').matches) return view.skipTransition();
+    const slug = decodeURIComponent(match[1]);
+    const poster = Array.from(document.querySelectorAll('[data-film-poster]'))
+      .find(el => el.dataset.filmPoster === slug);
+    if (!poster) return view.skipTransition();
+    poster.style.viewTransitionName = 'film-poster';
+    const clear = () => { poster.style.viewTransitionName = ''; };
+    (event.type === 'pageswap' ? view.finished : view.ready).then(clear, clear);
+  }
+  window.addEventListener('pageswap', transition);
+  window.addEventListener('pagereveal', transition);
+})();`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
@@ -118,8 +165,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
          * 內容與理由見上方 THEME_SCRIPT 的註釋。
          */}
         {/* 行動端瀏覽器網址列顏色；緊接著由同步啟動腳本按主題更新。 */}
-        <meta name="theme-color" content="#FCEEF3" />
+        <meta name="theme-color" content="#fff3f6" />
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: POSTER_SCRIPT }} />
       </head>
       <body className="min-h-screen">
         {/* 环境光层：固定定位，不参与滚动。

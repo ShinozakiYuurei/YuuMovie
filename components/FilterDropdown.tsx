@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 /**
@@ -64,6 +64,9 @@ export function FilterDropdown({
   const [pos, setPos] = useState<{ top: number; left: number; width: number; maxH: number } | null>(
     null
   );
+  const [mobile, setMobile] = useState(false);
+  const sheet = useRef<HTMLDialogElement>(null);
+  const startY = useRef<number | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const has = selected.length > 0;
@@ -83,6 +86,9 @@ export function FilterDropdown({
   const place = useCallback(() => {
     const el = btnRef.current;
     if (!el) return;
+    const narrow = window.matchMedia('(max-width: 639px)').matches;
+    setMobile(narrow);
+    if (narrow) return;
     const r = el.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -136,7 +142,7 @@ export function FilterDropdown({
    * 飄在屏幕中間只會讓用户莫名其妙。
    */
   useEffect(() => {
-    if (!open) return;
+    if (!open || mobile) return;
     const onScrollOrResize = (e: Event) => {
       // 菜單自身的滾動不算「頁面滾動」—— 那是用户在翻選項，位置不需要修正
       const t = e.target;
@@ -158,13 +164,99 @@ export function FilterDropdown({
       window.removeEventListener('scroll', onScrollOrResize);
       window.removeEventListener('resize', onScrollOrResize);
     };
-  }, [open, place]);
+  }, [open, place, mobile]);
+
+  useLayoutEffect(() => {
+    const dialog = sheet.current;
+    if (!open || !mobile || !dialog) return;
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = 'hidden';
+    dialog.showModal();
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('resize', place);
+      dialog.close();
+      root.style.overflow = overflow;
+      startY.current = null;
+    };
+  }, [open, mobile, place]);
+
+  function finishDrag(endY?: number) {
+    const dialog = sheet.current;
+    if (!dialog || startY.current === null) return;
+    const distance = endY === undefined ? 0 : endY - startY.current;
+    startY.current = null;
+    dialog.style.transition = '';
+    dialog.style.translate = '';
+    if (distance > Math.min(100, dialog.offsetHeight / 3)) setOpen(false);
+  }
 
   const toggle = (v: string) => {
     onChange(has && selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v]);
   };
 
   const short = placeholder.replace('所有', '');
+
+  const items = (
+    <>
+      {options.length === 0 && <p className="px-3 py-2 text-sm text-fg-muted">無可選項</p>}
+
+      {options.map((o, i) => {
+        const on = selected.includes(o.value);
+        // 只在分組標題變化時插一條小標題（第一項若帶分組也照樣顯示）
+        const showGroup = !!o.group && o.group !== options[i - 1]?.group;
+        return (
+          <div key={o.value}>
+            {showGroup && (
+              <p className="px-3 pb-1 pt-2 text-[11px] font-medium tracking-wide text-fg-dim">
+                {o.group}
+              </p>
+            )}
+            <button
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(o.value)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition hover:bg-veil-strong"
+            >
+              <span
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                  on ? 'border-[var(--hkm-action)] bg-[var(--hkm-action)]' : 'border-hairline-strong'
+                }`}
+              >
+                {on && (
+                  /*
+                   * 勾選標記維持純白：它是「圖形物件」（WCAG 1.4.11 要求 3:1），
+                   * 而兩套主題的強調色都達標 ——
+                   *   暗色 #8B7CFF 上的白 3.4:1、淺色 #6B46E5 上的白 5.6:1。
+                   * （同在按鈕上的**文字**則不然：暗色那顆白字只有 3.4:1，
+                   *  不到正文 AA 的 4.5 —— 這也是主按鈕在淺色下要換深紫的原因。）
+                   */
+                  <svg className="h-3 w-3 text-[var(--hkm-action-fg)]" viewBox="0 0 10 10" fill="none" aria-hidden>
+                    <path d="M2 5L4 7L8 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
+                )}
+              </span>
+              <span className={`flex-1 truncate ${on ? 'font-medium text-fg' : 'text-fg-soft'}`}>
+                {o.label}
+              </span>
+              <span className="shrink-0 tabular-nums text-xs text-fg-muted">{o.count}</span>
+            </button>
+          </div>
+        );
+      })}
+
+      {has && (
+        <button
+          type="button"
+          onClick={() => onChange([])}
+          className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm text-fg-soft transition hover:bg-veil-strong hover:text-fg"
+        >
+          清除此項
+        </button>
+      )}
+    </>
+  );
 
   return (
     <div className="relative">
@@ -173,7 +265,7 @@ export function FilterDropdown({
         type="button"
         onClick={() => (open ? setOpen(false) : openMenu())}
         aria-expanded={open}
-        aria-haspopup="listbox"
+        aria-haspopup={mobile ? "dialog" : "listbox"}
         className={`relative flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-sm transition ${
           has
             ? 'border-[var(--hkm-action)] bg-[var(--hkm-veil-strong)] text-fg'
@@ -197,71 +289,38 @@ export function FilterDropdown({
         </svg>
       </button>
 
-      {open && pos && typeof document !== 'undefined' && createPortal(
-        <>
-          <div className="fixed inset-0 z-[45]" onClick={() => setOpen(false)} aria-hidden />
-          <div
-            ref={menuRef}
-            style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxH }}
-            className="hkm-glass-pop fixed z-[60] overflow-y-auto overscroll-contain rounded-xl p-1.5"
-          >
-            {options.length === 0 && <p className="px-3 py-2 text-sm text-fg-muted">無可選項</p>}
-
-            {options.map((o, i) => {
-              const on = selected.includes(o.value);
-              // 只在分組標題變化時插一條小標題（第一項若帶分組也照樣顯示）
-              const showGroup = !!o.group && o.group !== options[i - 1]?.group;
-              return (
-                <div key={o.value}>
-                  {showGroup && (
-                    <p className="px-3 pb-1 pt-2 text-[11px] font-medium tracking-wide text-fg-dim">
-                      {o.group}
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => toggle(o.value)}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition hover:bg-veil-strong"
-                  >
-                    <span
-                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                        on ? 'border-[var(--hkm-action)] bg-[var(--hkm-action)]' : 'border-hairline-strong'
-                      }`}
-                    >
-                      {on && (
-                        /*
-                         * 勾選標記維持純白：它是「圖形物件」（WCAG 1.4.11 要求 3:1），
-                         * 而兩套主題的強調色都達標 ——
-                         *   暗色 #8B7CFF 上的白 3.4:1、淺色 #6B46E5 上的白 5.6:1。
-                         * （同在按鈕上的**文字**則不然：暗色那顆白字只有 3.4:1，
-                         *  不到正文 AA 的 4.5 —— 這也是主按鈕在淺色下要換深紫的原因。）
-                         */
-                        <svg className="h-3 w-3 text-[var(--hkm-action-fg)]" viewBox="0 0 10 10" fill="none" aria-hidden>
-                          <path d="M2 5L4 7L8 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                        </svg>
-                      )}
-                    </span>
-                    <span className={`flex-1 truncate ${on ? 'font-medium text-fg' : 'text-fg-soft'}`}>
-                      {o.label}
-                    </span>
-                    <span className="shrink-0 tabular-nums text-xs text-fg-muted">{o.count}</span>
-                  </button>
-                </div>
-              );
-            })}
-
-            {has && (
-              <button
-                type="button"
-                onClick={() => onChange([])}
-                className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm text-fg-soft transition hover:bg-veil-strong hover:text-fg"
-              >
-                清除此項
-              </button>
-            )}
-          </div>
-        </>,
-        document.body,
+      {open && (mobile || pos) && typeof document !== 'undefined' && createPortal(
+        mobile ? (
+          <dialog ref={sheet} className="hkm-glass-pop hkm-filter-sheet" aria-label={placeholder}
+            onCancel={() => setOpen(false)}
+            onClick={event => { if (event.target === sheet.current) setOpen(false); }}>
+            <div className="hkm-sheet-header"
+              onPointerDown={event => {
+                if (!event.isPrimary || !sheet.current || (event.target as Element).closest('button')) return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                startY.current = event.clientY;
+                sheet.current.style.transition = 'none';
+              }}
+              onPointerMove={event => {
+                if (!event.isPrimary || startY.current === null || !sheet.current) return;
+                sheet.current.style.translate = '0 ' + Math.max(0, event.clientY - startY.current) + 'px';
+              }}
+              onPointerUp={event => finishDrag(event.clientY)} onLostPointerCapture={() => finishDrag()}>
+              <strong>{placeholder}</strong>
+              <button type="button" onClick={() => setOpen(false)}>完成</button>
+            </div>
+            <div className="min-h-0 overflow-y-auto overscroll-contain p-2">{items}</div>
+          </dialog>
+        ) : pos && (
+          <>
+            <div className="fixed inset-0 z-[45]" onClick={() => setOpen(false)} aria-hidden />
+            <div ref={menuRef}
+              style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxH }}
+              className="hkm-glass-pop fixed z-[60] overflow-y-auto overscroll-contain rounded-xl p-1.5">
+              {items}
+            </div>
+          </>
+        ), document.body,
       )}
     </div>
   );

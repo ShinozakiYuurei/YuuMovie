@@ -35,6 +35,7 @@ import { Film } from 'lucide-react';
 export function MovieGroupCard({
   group,
   priority = false,
+  home = false,
 }: {
   group: MovieGroup;
   /**
@@ -49,7 +50,9 @@ export function MovieGroupCard({
    *   都抢带宽，反而拖慢真正的 LCP 元素。
    */
   priority?: boolean;
+  home?: boolean;
 }) {
+  const Card = home ? 'a' : Link;
   const m = group.primary;
   // ★ 海报用 group.displayPoster 而不是 primary.poster：
   //   primary 按「原版优先 + 场次最多」选，与海报清晰度无关，
@@ -57,22 +60,23 @@ export function MovieGroupCard({
   //   兜底回 primary.poster：极端情况下（没跑过抓图）两者相同，不会白图。
   const poster = group.displayPoster || m.poster;
   // 评分：两边都有取平均，只有一边用那一边，都没有则整块不渲染
-  const rating = computeCardRating(group.enrich);
+  const rating = group.status === 'showing' ? computeCardRating(group.enrich) : null;
 
   return (
-    <Link
-      href={`/movie/${group.slug}`}
+    <Card
+      data-home-film={home ? group.slug : undefined}
+      href={`/movie/${group.slug}/`}
       className="hkm-glass hkm-poster-card group flex h-full flex-col overflow-hidden rounded-2xl"
     >
-      <div className="relative aspect-[2/3] w-full overflow-hidden bg-[var(--hkm-poster-frame)]">
+      <div data-film-poster={home && poster ? group.slug : undefined} className="relative aspect-[2/3] w-full overflow-hidden bg-[var(--hkm-poster-frame)]">
         {poster ? (
           <PosterImage
             src={poster}
             preview={group.displayPreview}
             accent={group.displayAccent}
             alt={group.displayName}
-            sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 20vw"
-            className="object-cover"
+            sizes="(max-width: 640px) calc(50vw - 23px), (max-width: 768px) calc(33vw - 20px), (max-width: 1152px) calc(25vw - 19px), 270px"
+            variants={home ? group.displayVariants : undefined}
             priority={priority}
           />
         ) : (
@@ -93,6 +97,9 @@ export function MovieGroupCard({
       </div>
 
       <div className="hkm-poster-card__info flex flex-1 flex-col">
+        {group.displayPreview && (
+          <div aria-hidden className="hkm-card-reflection" style={{ backgroundImage: 'url(' + group.displayPreview + ')' }} />
+        )}
         <h3 className="hkm-card-title" title={group.displayName}>
           {group.displayName}
         </h3>
@@ -121,6 +128,6 @@ export function MovieGroupCard({
           )}
         </div>
       </div>
-    </Link>
+    </Card>
   );
 }

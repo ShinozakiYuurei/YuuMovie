@@ -251,12 +251,12 @@ export function posterAccent(poster: string | null | undefined): string | null {
   return posterColors()[name] ?? null;
 }
 
-let previews: Record<string, { src: string }> | undefined;
+let previews: Record<string, { src: string; variants?: number[] }> | undefined;
 
-function posterPreview(poster: string | null): string | null {
+function posterPreview(poster: string | null) {
   if (!poster || !isLocalPoster(poster)) return null;
-  previews ??= readJson<Record<string, { src: string }>>('poster-previews.json', {}, true);
-  return previews[poster.replace(/^.*\/posters\//, '')]?.src ?? null;
+  previews ??= readJson<Record<string, { src: string; variants?: number[] }>>('poster-previews.json', {}, true);
+  return previews[poster.replace(/^.*\/posters\//, '')] ?? null;
 }
 
 function slimPoster(url: string | null, width: number): string | null {
@@ -1106,6 +1106,7 @@ export interface MovieGroup {
    */
   displayPoster: string | null;
   displayPreview?: string | null;
+  displayVariants?: number[];
   /**
    * 展示海报的主色（`#rrggbb`），取不到为 null
    *
@@ -1467,7 +1468,8 @@ function buildMovieGroups(status?: 'showing' | 'upcoming'): MovieGroup[] {
       displayName: stripFormats(primary.nameZh || primary.nameEn),
       displayNameEn: pickDisplayNameEn(list),
       displayPoster,
-      displayPreview: posterPreview(displayPoster),
+      displayPreview: posterPreview(displayPoster)?.src ?? null,
+      displayVariants: posterPreview(displayPoster)?.variants,
       displayAccent: posterAccent(displayPoster),
       versions,
       totalShows,

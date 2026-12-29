@@ -1,112 +1,30 @@
-import Link from 'next/link';
-import { getShowingGroups, getUpcomingGroups } from '@/lib/data';
-import type { MovieGroup } from '@/lib/data';
+import { getShowingGroups, getUpcomingGroups, type MovieGroup } from '@/lib/data';
 import { MovieGroupCard } from '@/components/MovieGroupCard';
+import { HomeTabs } from '@/components/HomeTabs';
 
-/**
- * 首页
- *
- * 结构：两个区块，各「卡片条 + 8 张海报」
- *   1. 現正上映：卡片条点击进 /showing（全部上映中）
- *   2. 即將上映：卡片条点击进 /upcoming
- *
- * 为什么只展示 8 张（用户 2026-09-19 指定）：
- *   原先首页铺 60 组，HTML 达 700KB+，在 2C2G 上首屏 TTFB 0.5s+。
- *   首页的职责是「指路」，不是「列全」—— 完整清单交给 /showing 与 /upcoming，
- *   它们是静态导出的独立页面，nginx 直接发文件，不拖累首页首屏。
- *
- * 排序：场次多者在前（getShowingGroups 已按 totalShows 降序）。
- *   ★ 即将上映的片场次恒为 0（尚未开卖，见 data），所以那一区实际退化为
- *     按上映日期排序 —— getUpcomingGroups 就是这么排的，符合直觉。
- */
-
-/** 首页每个区块展示的海报数 */
 const PER_SECTION = 8;
 
-/** 卡片条：标题 + 副标题 + 「查看全部」按钮，整条可点 */
-function SectionBar({
-  href,
-  title,
-  subtitle,
-  cta,
-}: {
-  href: string;
-  title: React.ReactNode;
-  subtitle: string;
-  cta: string;
-}) {
+function PosterGrid({ groups, first = false }: { groups: MovieGroup[]; first?: boolean }) {
+  if (!groups.length) return <p className="py-16 text-center text-fg-dim">暫無上映資料</p>;
   return (
-    <Link href={href} className="hkm-section-bar group/bar">
-      <div className="flex min-w-0 items-baseline gap-2.5">
-        <h2 className="truncate text-lg font-bold tracking-tight text-fg sm:text-xl">{title}</h2>
-        <span className="hidden text-xs text-fg-dim sm:inline">{subtitle}</span>
-      </div>
-      <span className="hkm-cta-link">
-        {cta} <span aria-hidden>→</span>
-      </span>
-    </Link>
-  );
-}
-
-/** 海报网格（首页固定 8 张） */
-function PosterGrid({ groups }: { groups: MovieGroup[] }) {
-  return (
-    <div className="hkm-stagger mt-4 grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4">
-      {groups.map((g, i) => (
-        <div key={g.key} style={{ '--i': i } as React.CSSProperties} className="h-full">
-          {/*
-           * 首屏优先级：只给**第一行**海报（前 4 张）开 priority。
-           *
-           * 为什么是 4：网格是 lg:grid-cols-4，第一行 4 张即首屏可见区域。
-           * 为什么不全开：priority 会让图片立即请求并 fetchpriority=high，
-           *   16 张同时抢带宽反而拖慢真正的 LCP 元素（浏览器并发连接有限，
-           *   高优先级请求之间仍会互相排队）。只标首屏第一行收益最大。
-           */}
-          <MovieGroupCard group={g} priority={i < 4} />
-        </div>
+    <div className="mt-5 grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 md:grid-cols-4">
+      {groups.map((group, index) => (
+        <MovieGroupCard key={group.key} home group={group} priority={first && index < 4} />
       ))}
     </div>
   );
 }
 
 export default function HomePage() {
-  const showingGroups = getShowingGroups();
-  const upcomingGroups = getUpcomingGroups();
-  const showing = showingGroups.slice(0, PER_SECTION);
-  const upcoming = upcomingGroups.slice(0, PER_SECTION);
-
+  const showing = getShowingGroups().slice(0, PER_SECTION);
+  const upcoming = getUpcomingGroups().slice(0, PER_SECTION);
   return (
-    <div className="space-y-8">
-      {/* 無障礙頁面標題：視覺設計上由下方兩個上映區塊直接承擔導覽 */}
+    <>
       <h1 className="sr-only">YuuMovie 香港電影場次與購票</h1>
-
-      {/* ── 現正上映 ── */}
-      <section>
-        <SectionBar
-          href="/showing"
-          title="現正上映"
-          subtitle="Now Showing"
-          cta="查看全部"
-        />
-        <PosterGrid groups={showing} />
-        {showing.length === 0 && (
-          <p className="py-16 text-center text-fg-dim">暫無上映資料</p>
-        )}
-      </section>
-
-      {/* ── 即將上映 ── */}
-      <section>
-        <SectionBar
-          href="/upcoming"
-          title="即將上映"
-          subtitle="Coming soon"
-          cta="查看全部"
-        />
-        <PosterGrid groups={upcoming} />
-        {upcoming.length === 0 && (
-          <p className="py-16 text-center text-fg-dim">暫無即將上映資料</p>
-        )}
-      </section>
-    </div>
+      <HomeTabs
+        showing={<PosterGrid first groups={showing} />}
+        upcoming={<PosterGrid groups={upcoming} />}
+      />
+    </>
   );
 }

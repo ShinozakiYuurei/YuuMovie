@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import { PosterImage } from './PosterImage';
 import { buildIntro, type IntroRating } from '@/lib/intro';
 import { formatLabel, type MovieGroup } from '@/lib/data';
 import { projectionFormats } from '@/lib/versions';
@@ -270,7 +270,7 @@ export function MovieIntro({
       {!a.accentRgb && a.poster && (
         <div className="hkm-poster-glow" aria-hidden>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={a.poster} alt="" />
+          <img src={group.displayPreview || a.poster} alt="" fetchPriority="low" />
         </div>
       )}
 
@@ -278,15 +278,12 @@ export function MovieIntro({
         {/* 海报 */}
         <div className="w-44 shrink-0 self-center sm:self-start sm:w-56 lg:w-64">
           {a.poster ? (
-            <Image
-              src={a.poster}
-              alt={a.title}
-              width={256}
-              height={384}
-              priority
-              sizes="(max-width: 640px) 176px, (max-width: 1024px) 224px, 256px"
-              className="hkm-poster w-full rounded-xl object-cover"
-            />
+            <div className="hkm-poster relative aspect-[2/3] overflow-hidden rounded-xl" data-film-poster={group.slug}>
+              <PosterImage detail priority src={a.poster} alt={a.title}
+                preview={group.displayPreview} accent={group.displayAccent}
+                variants={group.displayVariants}
+                sizes="(max-width: 639px) 176px, (max-width: 1023px) 224px, 256px" />
+            </div>
           ) : (
             <div className="flex aspect-[2/3] items-center justify-center rounded-xl border border-hairline bg-veil text-xs text-fg-dim">
               無海報

@@ -17,8 +17,21 @@ for (const name of names) {
   const stat = fs.statSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile()) continue;
   const version = stat.size + ':' + stat.mtimeMs;
+  const variants = [];
+  if (name.endsWith('-800.webp')) {
+    const { width } = await sharp(file).metadata().catch(() => ({}));
+    for (const size of [400, 600]) {
+      if (!width || width <= size) continue;
+      const target = path.join(posters, name.replace('.webp', '-card' + size + '.webp'));
+      if (!fs.statSync(target, { throwIfNoEntry: false })?.size) {
+        const bytes = await sharp(file).resize(size).webp({ quality: 82 }).toBuffer();
+        fs.writeFileSync(target, bytes);
+      }
+      variants.push(size);
+    }
+  }
   if (cache[name]?.version === version) {
-    previews[name] = cache[name];
+    previews[name] = { ...cache[name], variants };
     continue;
   }
   try {
@@ -26,7 +39,7 @@ for (const name of names) {
       .resize(12, 18, { fit: 'cover' })
       .webp({ quality: 45 })
       .toBuffer();
-    previews[name] = { version, src: 'data:image/webp;base64,' + image.toString('base64') };
+    previews[name] = { version, variants, src: 'data:image/webp;base64,' + image.toString('base64') };
     generated++;
   } catch (error) {
     console.warn('Poster preview skipped', name, error.message);
