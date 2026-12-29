@@ -6,7 +6,7 @@ import Image from 'next/image';
 import { formatDate, formatDateShort, formatTime, relativeDay, weekdayShort } from '@/lib/format';
 import { isLiveShow } from '@/lib/live';
 import { useLiveNow } from '@/lib/use-live-now';
-import type { CinemaShowtimeDay } from '@/lib/data';
+import type { CinemaShowtimeDay, CinemaShowtimeShow } from '@/lib/data';
 
 /**
  * 戲院頁的場次列表（客戶端，實時剔除已開映場次）
@@ -101,7 +101,7 @@ export function CinemaShowtimes({ days }: { days: CinemaShowtimeDay[] }) {
           /*
            * 相對日期（今天／明天／後天）隨 now 在客戶端算：
            * now 為 null（首屏、尚未掛載）時 relativeDay 回傳 null →
-           * 顯示場次數；掛載後才顯示相對日期，跨午夜也隨 now 一起更新。
+           * 顯示星期；掛載後才顯示相對日期，跨午夜也隨 now 一起更新。
            *
            * ★ 絕不能在服務端算好寫進 HTML：本站是 SSG，構建時算的
            *   「明天」一過香港午夜就是錯的（見 lib/format.ts 的 relativeDay）。
@@ -123,14 +123,14 @@ export function CinemaShowtimes({ days }: { days: CinemaShowtimeDay[] }) {
                 {formatDateShort(date)}
               </span>
               <span className={`text-xs leading-tight ${on ? 'opacity-70' : 'text-fg-muted'}`}>
-                {weekdayShort(date)}
+                {rel === '今天' || rel === '明天' || rel === '後天' ? rel : weekdayShort(date)}
               </span>
               <span
                 className={`mt-0.5 text-[11px] leading-tight ${
                   on ? 'font-medium opacity-70' : 'text-fg-muted'
                 }`}
               >
-                {rel === '今天' || rel === '明天' || rel === '後天' ? rel : `${n} 場`}
+                {n} 場
               </span>
             </button>
           );
@@ -175,28 +175,47 @@ export function CinemaShowtimes({ days }: { days: CinemaShowtimeDay[] }) {
                 // 無可歸屬的組（院線未回片名的髒條目）：給純文字，不鏈 404
                 <span className="text-sm font-semibold text-fg-muted">{m.label}</span>
               )}
-              <span className="ml-auto text-[11px] text-fg-dim">{m.shows.length} 場</span>
+              <span className="ml-auto shrink-0 text-[11px] text-fg-dim">{m.shows.length} 場</span>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {m.shows.map((s) => (
-                <a
-                  key={s.id}
-                  href={s.bookingUrl}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow"
-                  title={`${s.houseName} $${s.price ?? '?'}${s.seats != null ? ` · 餘 ${s.seats}` : ''}`}
-                  className="hkm-cinema-show rounded-lg border border-hairline bg-veil px-2.5 py-1.5 text-center transition hover:border-hairline-strong hover:bg-veil-strong"
-                >
-                  <span className="text-sm font-bold text-fg">{formatTime(s.startAt)}</span>
-                  <span className="ml-2 text-[10px] text-fg-muted">
-                    {s.houseName || '—'} · ${s.price ?? '—'}
-                  </span>
-                </a>
-              ))}
-            </div>
+            {groupVersions(m.shows).map(([label, shows]) => (
+              <div key={label} className="mt-2.5">
+                <h3 className="mb-1 text-xs font-medium text-fg-muted">{label}</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {shows.map((s) => (
+                    <a
+                      key={s.id}
+                      href={s.bookingUrl}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      title={`${s.houseName} ${ticketPrice(s)}${s.seats != null ? ` · 共 ${s.seats} 座` : ''}`}
+                      className="hkm-cinema-show rounded-lg border border-hairline bg-veil px-2.5 py-1.5 text-center transition hover:border-hairline-strong hover:bg-veil-strong"
+                    >
+                      <span className="text-sm font-bold text-fg">{formatTime(s.startAt)}</span>
+                      <span className="ml-2 text-[10px] text-fg-muted">
+                        {s.houseName || '—'} · {ticketPrice(s)}
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         ))}
       </div>
     </>
   );
+}
+
+function ticketPrice(show: CinemaShowtimeShow) {
+  return show.price == null ? '票價待定' : '$' + show.price;
+}
+
+function groupVersions(shows: CinemaShowtimeShow[]) {
+  const groups = new Map<string, CinemaShowtimeShow[]>();
+  for (const show of shows) {
+    const key = show.versionLabel;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(show);
+  }
+  return [...groups];
 }

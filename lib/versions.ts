@@ -30,6 +30,7 @@ const FORMAT_TOKENS = [
   'D-BOX',
   'THX',
   'ATMOS',
+  'CINITY LED',
   'CINITY',
   'Cinity',
   '全景聲',
@@ -461,7 +462,7 @@ const EN_TITLE_NOISE_BRACKETS = [
   // 放映规格
   'IMAX with Laser', 'IMAX Laser', 'IMAX', 'MX4D', '4DX', 'CGS', 'LUXE',
   'Dolby Atmos', 'Dolby Cinema', 'Dolby', 'Atmos', 'ScreenX', 'Onyx', 'D-BOX',
-  'RealD', 'THX', 'CINITY', 'Cinity',
+  'RealD', 'THX', 'CINITY LED', 'CINITY', 'Cinity',
   '2D', '3D', '35mm Film', '35mm', '70mm', '16mm',
   // 版本修饰 / 放映轮次
   '35th Anniversary', '4K digital restored version',
@@ -497,7 +498,7 @@ const EN_TITLE_NOISE_BARE = [
   'Japanese Version', 'Cantonese Version', 'English Version', 'Mandarin Version', 'Korean Version',
   'Jap. Version', 'Can. Version', 'Cant. Version', 'Eng. Version',
   'IMAX with Laser', 'IMAX Laser', 'IMAX', 'MX4D', '4DX', 'CGS', 'LUXE',
-  'Dolby Atmos', 'Dolby Cinema', 'ScreenX', 'D-BOX', 'RealD', 'CINITY', 'Cinity',
+  'Dolby Atmos', 'Dolby Cinema', 'ScreenX', 'D-BOX', 'RealD', 'CINITY LED', 'CINITY', 'Cinity',
   '35mm Film', '35mm', '70mm', '16mm',
   '4K Restoration', '4K Restored Version', 'Live Viewing',
   'Infinity Vision',
@@ -691,6 +692,7 @@ export function isBaseVersion(name: string | null | undefined): boolean {
 const FORMAT_ORDER = [
   'IMAX',
   'Dolby',
+  'CINITY LED',
   'Cinity',
   'LUXE',
   'MX4D',
@@ -762,6 +764,17 @@ export function versionLanguage(formats: string[]): string | null {
   return null;
 }
 
+/** 只縮短顯示名稱。場次歸組與語言篩選仍使用原始規格。 */
+export function displayFormats(formats: string[]): string[] {
+  const cinema = formats.find(f => f === 'CINITY LED' || f === 'Cinity');
+  if (!cinema || !formats.includes('全景聲')) return formats;
+  return formats.filter(f => f !== '全景聲').map(f => f === cinema ? 'CINNITY' : f);
+}
+
+export function formatVersionLabel(formats: string[]): string {
+  return displayFormats(formats).map(formatLabel).join(' + ') || '原版';
+}
+
 /**
  * 场次卡片中行的「影片版本·语言」文案（用户 2026-09-21 指定）。
  *
@@ -784,7 +797,8 @@ export function formatVersionText(
   formats: string[],
   filmLanguage: string | null
 ): string {
-  const proj = projectionFormats(formats).map(formatLabel);
+  const proj = displayFormats(projectionFormats(formats)).map(formatLabel);
+  if (proj.length === 1 && proj[0] === 'CINNITY') return proj[0];
   const fromMarker = versionLanguage(formats);
   const lang = fromMarker ?? filmLanguage;
 
@@ -816,4 +830,13 @@ export function formatLabel(fmt: string): string {
     菲林版: '35mm 菲林版',
   };
   return map[fmt] || fmt;
+}
+
+/** 只關聯明確標明的場次，保留各自的票價、片長、購票連結及詳情頁。 */
+export function editionOf(title: string) {
+  const clean = title.normalize('NFKC').trim();
+  const prefix = clean.match(/^(澳門上映|SAKURA)\s+(.+)$/i);
+  const suffix = clean.match(/^(.+?)\s+(DOOM MODE|熱映感謝場|[^\s]{0,16}A[345]文件夾|導演映後分享場|映後導演分享場)$/i);
+  const base = (prefix?.[2] ?? suffix?.[1] ?? clean).replace(/\s*[-–—]\s*$/, '');
+  return { base: base.replace(/\s*:\s*/g, ':').toLowerCase(), label: prefix?.[1] ?? suffix?.[2] ?? null };
 }

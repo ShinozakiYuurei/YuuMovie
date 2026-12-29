@@ -206,7 +206,7 @@ export const CINEMA_FACILITIES: Record<string, CinemaFacilities> = {
   'mcl-018': mcl('018', [], [
     '官方固定表列 1–4 院；本次未取得足以確認音響／放映機規格的官方資料。',
   ]),
-  'mcl-019': mcl('019', [], [
+  'mcl-019': mcl('019', ['standard'], [
     '官方固定表列 1–3 院；本次未取得足以確認音響／放映機規格的官方資料。',
   ]),
 

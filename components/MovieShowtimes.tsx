@@ -61,7 +61,7 @@ export function MovieShowtimes({
   return (
     <section
       id="versions"
-      className="mt-2"
+      className="mt-6 sm:mt-8"
       style={{ scrollMarginTop: 'calc(var(--hkm-header-h) + 1rem)' }}
     >
       <div className="mb-2">

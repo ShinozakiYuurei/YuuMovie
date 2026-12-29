@@ -2623,13 +2623,6 @@ button:active:not(:disabled),
   transform: scale(0.97);
 }
 
-/* 電影詳情精簡標題 */
-.hkm-movie-hero {
-  scroll-margin-top: calc(var(--hkm-header-h) + 0.75rem);
-}
-.hkm-movie-hero h1 {
-  color: var(--hkm-fg);
-}
 html {
   scroll-padding-top: calc(var(--hkm-header-h) + 0.75rem);
 }
@@ -3211,4 +3204,32 @@ html:is([data-theme='light'], [data-theme='pink']) .hkm-home .hkm-card-score {
   .hkm-dialog__panel {
     animation: none !important;
   }
+}
+
+.hkm-title-poster {
+  color: var(--hkm-fg);
+  background: linear-gradient(150deg, var(--hkm-surface) 15%, var(--hkm-veil-strong)), var(--hkm-surface);
+}
+/* 只有摘要列吸頂。橫屏、分屏和小視窗保留完整的列表高度。 */
+@media (min-width: 640px) and (min-height: 600px) {
+  .hkm-show-summary {
+    position: sticky;
+    top: var(--hkm-header-h);
+    z-index: 40;
+  }
+}
+
+.hkm-filter-pill {
+  padding: .375rem .75rem;
+  min-height: 2rem;
+  border: 1px solid var(--hkm-hairline-strong);
+  border-radius: 999px;
+  color: var(--hkm-fg-soft);
+}
+.hkm-filter-pill:hover { background: var(--hkm-veil); }
+.hkm-filter-pill[aria-pressed='true'] {
+  border-color: var(--hkm-action);
+  background: var(--hkm-veil-strong);
+  color: var(--hkm-fg);
+  font-weight: 600;
 }

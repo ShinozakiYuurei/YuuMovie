@@ -11,6 +11,7 @@
  */
 
 const LANG_ZH: Record<string, string> = {
+  英文: '英語', 日文: '日語', 韓文: '韓語', 廣東話: '粵語', 粤语: '粵語',
   english: '英語',
   japanese: '日語',
   cantonese: '粵語',
@@ -69,6 +70,7 @@ const LANG_ZH: Record<string, string> = {
 
 const SUBTITLE_ZH: Record<string, string> = {
   chinese: '中文',
+  英語: '英文', 日語: '日文', 韓語: '韓文',
   english: '英文',
   cantonese: '粵語',
   traditional: '繁體',
@@ -82,11 +84,12 @@ const norm = (s: string) => s.trim().toLowerCase();
 /** 「Cantonese,Mandarin」→「粵語 / 普通話」；未收录的原样保留 */
 export function zhLanguages(raw: string | null | undefined): string[] {
   if (!raw) return [];
-  return raw
-    .split(/[,、;]\s*/)
+  const names = raw
+    .split(/[,，、;；/]+/)
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => LANG_ZH[norm(s)] || s);
+  return [...new Set(names)];
 }
 
 /** 字幕：同样映射，并剔除「无字幕」这类无信息值 */

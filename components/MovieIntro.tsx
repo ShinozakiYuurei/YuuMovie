@@ -1,7 +1,7 @@
-import { PosterImage } from './PosterImage';
+import { PosterFallback, PosterImage } from './PosterImage';
 import { buildIntro, type IntroRating } from '@/lib/intro';
 import { formatLabel, type MovieGroup } from '@/lib/data';
-import { projectionFormats } from '@/lib/versions';
+import { displayFormats, projectionFormats, sortFormats } from '@/lib/versions';
 
 /**
  * 影片资料卡（详情页头部）
@@ -198,16 +198,10 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-export function MovieIntro({
-  group,
-  omitTitle = false,
-}: {
-  group: MovieGroup;
-  /** 詳情頁在選場區上方已顯示精簡標題時，簡介卡不再重複片名與元信息 */
-  omitTitle?: boolean;
-}) {
+export function MovieIntro({ group }: { group: MovieGroup }) {
   const a = buildIntro(group);
-  const projectionTags = projectionFormats(group.allFormats);
+  // 逐版本縮寫，其他版本獨立提供的全景聲標籤仍保留。
+  const projectionTags = sortFormats([...new Set(group.versions.flatMap(v => displayFormats(projectionFormats(v.formats))))]);
   // 「粵語 / 英語（中字）」：只有一侧有值时不留孤立括号
   const lang = a.language
     ? `${a.language}${a.subtitleLang ? `（${a.subtitleLang}字幕）` : ''}`
@@ -285,8 +279,8 @@ export function MovieIntro({
                 sizes="(max-width: 639px) 176px, (max-width: 1023px) 224px, 256px" />
             </div>
           ) : (
-            <div className="flex aspect-[2/3] items-center justify-center rounded-xl border border-hairline bg-veil text-xs text-fg-dim">
-              無海報
+            <div className="relative aspect-[2/3] overflow-hidden rounded-xl border border-hairline">
+              <PosterFallback title={a.title} />
             </div>
           )}
         </div>
@@ -312,8 +306,6 @@ export function MovieIntro({
            *   Which Tolerates It」），单行截断会把副标题切得莫名其妙。
            *   允许换行，用 leading-snug 收紧行高，两行也不显得松散。
            */}
-          {!omitTitle && (
-            <>
           <h1 className="text-2xl font-bold leading-tight tracking-tight text-fg sm:text-3xl">
             {a.title}
           </h1>
@@ -374,9 +366,6 @@ export function MovieIntro({
               </span>
             </span>
           </div>
-
-            </>
-          )}
 
           {/* 评分（豆瓣 + IMDb）
               ★ 2026-09-22 始终显示两张卡，保持布局一致。

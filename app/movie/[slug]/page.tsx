@@ -8,6 +8,7 @@ import {
   getFacets,
   toCompact,
 } from '@/lib/data';
+import { editionOf } from '@/lib/versions';
 import { buildIntro } from '@/lib/intro';
 import { MovieJsonLd } from '@/components/MovieJsonLd';
 import { MovieIntro } from '@/components/MovieIntro';
@@ -107,6 +108,13 @@ export default async function MoviePage({ params }: { params: Promise<{ slug: st
   const rows = getShowRowsForGroup(group);
   const facets = getFacets(rows);
   const totalShows = rows.length;
+  const edition = editionOf(group.displayName);
+  const related = getMovieGroups().flatMap((other) => {
+    if (other.slug === group.slug || !other.totalShows || !edition.base) return [];
+    const candidate = editionOf(other.displayName);
+    if (!(edition.label || candidate.label) || candidate.base !== edition.base) return [];
+    return [{ slug: other.slug, label: candidate.label || '一般場次' }];
+  });
   // 紧凑字典化：单行 619 → 114 字节（详见 lib/data.ts 的 CompactRows 注释）
   const compact = toCompact(rows);
   return (
@@ -154,41 +162,18 @@ export default async function MoviePage({ params }: { params: Promise<{ slug: st
         <span className="text-fg-muted">{a.title}</span>
       </nav>
 
-      {/* 精簡標題：先交代片名與基本資料，随即讓用戶選場 */}
-      <header className="hkm-movie-hero mb-4">
-        <h1 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl">
-          {a.title}
-        </h1>
-        {a.subtitle && (
-          <p className="mt-1 text-sm leading-snug text-fg-muted sm:text-[15px]">{a.subtitle}</p>
-        )}
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted sm:text-[13px]">
-          {a.openingDate && <span>上映日期: {a.openingDate}</span>}
-          {a.duration != null && <span>片長: {a.duration} 分鐘</span>}
-          <span>
-            級別:{' '}
-            <span className="ml-0.5 rounded bg-veil-strong px-1.5 py-0.5 text-[11px] font-semibold text-fg">
-              {a.category || 'TBC'}
-            </span>
-          </span>
-        </div>
-      </header>
+      <MovieIntro group={group} />
+      {related.length > 0 && (
+        <nav aria-label="其他版本及特別場" className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-fg-muted">其他版本及特別場</span>
+          {related.map(({ slug, label }) => (
+            <Link key={slug} href={`/movie/${slug}/`} className="hkm-btn-ghost rounded-full px-3 py-1.5">
+              {label} ↗
+            </Link>
+          ))}
+        </nav>
+      )}
 
-      {/*
-       * 場次：優先展示選場（點擊場次選取 → 底部確認欄 → 院線官方購票）
-       * 多維篩選 + 多鍵排序 + 餘座顏色標記
-       *
-       * ★ 2026-09-22：場次區塊（含 section#versions）搬進
-       *   components/MovieShowtimes.tsx（客戶端）。
-       *
-       *   原因：本站是 SSG，HTML 在構建時定稿 —— 原先這裡的 totalShows 與
-       *   場次列表都是構建時算的，構建後才開映的場次會一直留在頁面上，
-       *   直到下一次定時重建（每 3 小時）。用戶回報的「電影到時間上映後
-       *   不剔除場次」正是這個。
-       *
-       *   現在由該組件用瀏覽器時鐘實時剔除，空狀態與列表共用時間判斷
-       *   （見該文件關於「為什麼要有這一層」的說明）。
-       */}
       {totalShows > 0 && (
         <MovieShowtimes
           compact={compact}
@@ -196,10 +181,6 @@ export default async function MoviePage({ params }: { params: Promise<{ slug: st
           slug={group.slug}
         />
       )}
-
-      <div className="mt-8">
-        <MovieIntro group={group} omitTitle />
-      </div>
     </article>
   );
 }

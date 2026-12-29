@@ -44,12 +44,11 @@ const CARD_RE = /^(今天|明天|後天|\d+ 天後|已過 \d+ 天)上映 · (\d{
 const readCardLabels = (page) => page.evaluate(() =>
   [...document.querySelectorAll('p')].map((p) => p.textContent.trim())
     .filter((t) => /上映 · \d{4}-\d{2}-\d{2}$/.test(t)));
-/** 場次頁日期條第三行（第一格是 M/D，第二格是週幾） */
+/** 日期條第二行是相對日期或星期，第三行永遠保留場次數。 */
 const readStripLabels = (page) => page.evaluate(() =>
-  [...document.querySelectorAll('button[aria-pressed]')]
-    .filter((b) => /^\d+\/\d+$/.test(b.querySelector('span')?.textContent || ''))
-    .map((b) => b.querySelectorAll('span')[2]?.textContent ?? null)
-    .filter(Boolean));
+  [...document.querySelectorAll('.hkm-date-chip')].map(b => ({
+    label: b.children[1].textContent.trim(), count: b.children[2].textContent.trim(),
+  })));
 
 const labelOn = (list, date) => {
   const hit = list.map((t) => t.match(CARD_RE)).find((m) => m && m[2] === date);
@@ -129,8 +128,9 @@ const labelOn = (list, date) => {
     await p2.goto(base + '/movie/' + slug + '/', { waitUntil: 'networkidle' });
     await p2.waitForTimeout(300);
     const strip = await readStripLabels(p2);
-    check('日期條首格顯示「明天」', strip[0] === '明天', JSON.stringify(strip.slice(0, 8)));
-    check('日期條其餘標籤仍是場次數', strip.every((t) => /^(今天|明天|後天|\d+ 場)$/.test(t)));
+    check('日期條首格顯示「明天」', strip[0]?.label === '明天', JSON.stringify(strip.slice(0, 8)));
+    check('日期條每一格都有場次數', strip.length > 0 && strip.every(t => /^\d+ 場$/.test(t.count)));
+    check('首日數量符合列表', strip[0]?.count === (await p2.locator('.hkm-show-card').count()) + ' 場');
     await p2.close();
   } else {
     console.log('  （找不到可測的電影詳情頁，跳過日期條）');

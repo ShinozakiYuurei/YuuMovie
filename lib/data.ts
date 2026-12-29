@@ -8,6 +8,7 @@ import {
   sortFormats,
   formatLabel,
   formatVersionText,
+  formatVersionLabel,
   versionLanguage,
   hasFormatMarker,
   isBaseVersion,
@@ -29,6 +30,7 @@ import type { BookingFee } from './booking-fee';
 import { paymentMethodsOf, PAYMENT_LABEL, type PaymentMethod } from './cinema-payments';
 // 已開映場次的判定：與客戶端（components/CinemaShowtimes.tsx 等）共用同一份規則
 import { isLiveShow } from './live';
+import { countShowFacets } from './showtime-facets';
 import { CINEMA_DISPLAY_NAME } from './cinema-names';
 import { CINEMA_DISPLAY_ADDRESS } from './cinema-addresses';
 import type { Region } from './types';
@@ -680,7 +682,10 @@ function load() {
     }
   }
   for (const c of cinemas) {
-    c.specs = sortSpecs([...(specsByCinema.get(c.id) ?? [])]);
+    const specs = specsByCinema.get(c.id);
+    // 已核實的普通編號廳只在沒有其他放映或音響規格時顯示。
+    if (specs && specs.size > 1) specs.delete('standard');
+    c.specs = sortSpecs([...(specs ?? [])]);
     c.guideSpecs = sortSpecs(
       guideCinemaSpecs(c.id).filter(
         (k) => !(officialByCinema.get(c.id)?.has(k) ?? false) && !(evidenceByCinema.get(c.id)?.has(k) ?? false)
@@ -754,6 +759,10 @@ function load() {
   //   真正的實時剔除由客戶端組件負責，見 lib/live.ts 的完整說明。
   const liveShows = shows.filter((s) => isLiveShow(s.startAt, now));
 
+  // 院線未確認免費時，零值不能當作售價或參與最低價統計。原始 JSON 不改動。
+  for (const show of liveShows) {
+    if (show.price != null && (!Number.isFinite(show.price) || show.price <= 0)) show.price = null;
+  }
   _cache = { movies, shows: liveShows, cinemas, meta, enrich, synopsis, at: now };
   return _cache;
 }
@@ -1736,6 +1745,7 @@ export function getShowsByCinema(cinemaId: string): Show[] {
 /** 戲院頁裡單條場次 */
 export interface CinemaShowtimeShow {
   id: string;
+  versionLabel: string;
   /** ISO(+08:00)，客戶端據此實時判定是否已開映 */
   startAt: string;
   houseName: string;
@@ -1785,21 +1795,30 @@ export interface CinemaShowtimeDay {
 export function getCinemaShowtimeDays(cinemaId: string): CinemaShowtimeDay[] {
   const byDate = new Map<string, Map<string, Show[]>>();
 
+  const versionLabels = new Map<string, string>();
   // getShowsByCinema 已按 startAt 升序，故影片分組內的場次天然有序
   for (const s of getShowsByCinema(cinemaId)) {
     if (!s.movieId) continue;
     let byMovie = byDate.get(s.date);
     if (!byMovie) byDate.set(s.date, (byMovie = new Map()));
-    const bucket = byMovie.get(s.movieId);
+    if (!versionLabels.has(s.movieId)) {
+      const movie = getMovieById(s.movieId);
+      const formats = sortFormats(extractFormats(movie?.nameZh || movie?.nameEn));
+      versionLabels.set(s.movieId, formatVersionLabel(formats));
+    }
+    // 共用電影頁的分組，不能單憑顯示名稱合併不同電影。
+    const key = getGroupForMovieId(s.movieId)?.slug ?? 'id:' + s.movieId;
+    const bucket = byMovie.get(key);
     if (bucket) bucket.push(s);
-    else byMovie.set(s.movieId, [s]);
+    else byMovie.set(key, [s]);
   }
 
   return [...byDate.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([date, byMovie]) => ({
       date,
-      movies: [...byMovie.entries()].map(([movieId, list]) => {
+      movies: [...byMovie.values()].map((list) => {
+        const movieId = list[0].movieId;
         const movie = getMovieById(movieId);
         const group = getGroupForMovieId(movieId);
         // 海報優先取組的 displayPoster（已按清晰度挑過，見 pickDisplayPoster）
@@ -1814,6 +1833,7 @@ export function getCinemaShowtimeDays(cinemaId: string): CinemaShowtimeDay[] {
           slug: group?.slug ?? null,
           poster: poster ? posterThumbPath(poster) : null,
           shows: list.map((s) => ({
+            versionLabel: versionLabels.get(s.movieId) ?? '原版',
             id: s.id,
             startAt: s.startAt,
             houseName: s.houseName || '',
@@ -2169,7 +2189,7 @@ export function getShowRowsForGroup(group: MovieGroup): ShowRow[] {
       cinemaPayments: paymentInfo.methods,
       cinemaPaymentsVerified: paymentInfo.verified,
       versionKey: formats.length ? formats.join('|').toLowerCase() : '__base__',
-      versionLabel: formats.length ? formats.map(formatLabel).join(' + ') : '原版',
+      versionLabel: formatVersionLabel(formats),
       versionText: formatVersionText(formats, filmLang),
       languageLabel: versionLanguage(formats) ?? filmLang,
       formats,
@@ -2196,31 +2216,10 @@ export interface Facets {
 }
 
 export function getFacets(rows: ShowRow[]): Facets {
-  const count = <T extends string>(get: (r: ShowRow) => T | null) => {
-    const m = new Map<T, number>();
-    for (const r of rows) {
-      const v = get(r);
-      if (v == null || v === '') continue;
-      m.set(v, (m.get(v) ?? 0) + 1);
-    }
-    return m;
-  };
-
-  const srcCount = count((r) => r.source);
-  const verCount = count((r) => r.versionKey);
-  const langCount = count((r) => r.languageLabel);
-  const regCount = count((r) => r.region);
-  const disCount = count((r) => r.district);
-
-  // 支付方式：統計每個支付方式被多少場次支持
-  // 一個場次可能支持多個支付方式，所以每個支付方式獨立計數
-  const payCount = new Map<string, number>();
-  for (const r of rows) {
-    if (!r.cinemaPaymentsVerified || r.cinemaPayments.length === 0) continue;
-    for (const p of r.cinemaPayments) {
-      payCount.set(p, (payCount.get(p) ?? 0) + 1);
-    }
-  }
+  const {
+    sources: srcCount, versions: verCount, languages: langCount,
+    regions: regCount, districts: disCount, payments: payCount,
+  } = countShowFacets(rows);
 
   // 版本展示名：取该 key 下任意一行的 label
   const verLabel = new Map<string, string>();
