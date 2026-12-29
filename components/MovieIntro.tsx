@@ -361,7 +361,7 @@ export function MovieIntro({ group }: { group: MovieGroup }) {
             <span className="flex items-center gap-3">
               <span className="h-3 w-px bg-hairline-strong" />
               級別:{' '}
-              <span className="ml-1 rounded bg-veil-strong px-1.5 py-0.5 text-[11px] font-semibold text-fg">
+              <span className="ml-0.5 rounded bg-veil-strong px-1.5 py-0.5 text-[11px] font-semibold text-fg">
                 {a.category || 'TBC'}
               </span>
             </span>
