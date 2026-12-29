@@ -229,7 +229,7 @@ done
 container_has_mount || recover_old_container "新容器没有出现 ${MOUNT_TARGET} 挂载"
 
 if [ "${MIGRATE_HTTP_CHECK}" = "1" ]; then
-  CODE="${http_code}"
+  CODE="$(http_code)"
   [ "${CODE}" = "200" ] || recover_old_container "迁移容器后旧站探测失败（HTTP ${CODE}）"
   log "迁移容器后旧站仍由旧 conf 服务：HTTP ${CODE}"
 fi
