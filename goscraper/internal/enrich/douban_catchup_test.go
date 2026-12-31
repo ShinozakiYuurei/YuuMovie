@@ -43,6 +43,9 @@ func TestSelectDoubanCatchupDeduplicatesIDs(t *testing.T) {
 }
 
 func TestNothingMoreToSayRejectsTVSeries(t *testing.T) {
+	if douban.ListingMatch("玲瓏", "Nothing More To Say", 2026, "荒神录之玲珑山", 2026, 0) {
+		t.Fatal("partial title must not match even in the same year")
+	}
 	if douban.ListingMatch("玲瓏", "Nothing More To Say", 2026, "玲珑", 2021, 0) || !douban.ListingMatch("玲瓏", "Nothing More To Say", 2026, "玲珑", 2026, 0) {
 		t.Fatal("same-name series must not supply the film rating")
 	}

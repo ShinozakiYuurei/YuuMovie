@@ -15,8 +15,9 @@ const stageCaptureYearTolerance = 1
 // A filmed performance needs evidence of the production as well as its season.
 func ListingMatch(zh, en string, year int, candidateTitle string, candidateYear, imdbOriginalYear int) bool {
 	// The Hong Kong film shares its Chinese title with an unrelated TV series.
-	if strings.EqualFold(strings.TrimSpace(en), "Nothing More To Say") && year == 2026 && candidateYear != 2025 && candidateYear != 2026 {
-		return false
+	if strings.EqualFold(strings.TrimSpace(en), "Nothing More To Say") && year == 2026 {
+		title := strings.TrimSpace(candidateTitle)
+		return candidateYear == year && (title == "玲珑" || title == "玲瓏" || strings.EqualFold(title, en))
 	}
 	if company := enrichkey.StageCompany(zh + " " + en); company != "" {
 		candidateCompany := enrichkey.StageCompany(candidateTitle)
