@@ -30,13 +30,15 @@ func (r *Runner) fetchIMDb(ctx context.Context, item *planItem, doubanYear int) 
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	eligible := candidates[:0]
-	for _, candidate := range candidates {
-		if resolvedFitsListing(item, candidate) {
-			eligible = append(eligible, candidate)
+	if stageCompany(item) != "" {
+		eligible := candidates[:0]
+		for _, candidate := range candidates {
+			if resolvedFitsListing(item, candidate) {
+				eligible = append(eligible, candidate)
+			}
 		}
+		candidates = dedupeResolved(eligible)
 	}
-	candidates = dedupeResolved(eligible)
 	if len(candidates) == 0 {
 		return nil, nil
 	}
@@ -147,7 +149,7 @@ func imdbFallbackAllowed(candidate imdb.Resolved, item *planItem, doubanYear int
 	if !titleFitsListing(item, candidate.Candidate.Title, candidate.Query) {
 		return false
 	}
-	if !resolvedFitsListing(item, candidate) {
+	if stageCompany(item) != "" && !resolvedFitsListing(item, candidate) {
 		return false
 	}
 	if nearYear(candidate.Candidate.Year, item.Year) {

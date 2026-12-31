@@ -163,6 +163,11 @@ func TestIMDbFallbackAllowed(t *testing.T) {
 	if imdbFallbackAllowed(weakTitle, &current, 2026, false) {
 		t.Fatal("a same-year candidate with a weak title match must stay blocked")
 	}
+	ordinary := planItem{NameZh: "悲情城市", Year: 2026}
+	translatedCached := &IMDb{Title: stringPtr("A City of Sadness"), Year: 1989, ID: "tt0096908", Rating: floatPtr(7.7)}
+	if !cachedCandidateFitsListing(&ordinary, translatedCached) {
+		t.Fatal("a valid cached IMDb title must survive Chinese-to-English name differences")
+	}
 	old := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{Title: "The End of Evangelion", Year: 1999}}, Query: "The End of Evangelion"}
 	if imdbFallbackAllowed(old, &current, 1999, false) {
 		t.Fatal("an unrelated old namesake must stay blocked without reissue evidence")
