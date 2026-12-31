@@ -1,6 +1,6 @@
 import { parsePlan, parseSeatRows } from './seat-plan';
 
-export type Snapshot = { plan: ReturnType<typeof parseSeatRows>; at: number; refreshAt: number };
+export type Snapshot = { plan: Omit<ReturnType<typeof parseSeatRows>, 'house'> & { house?: string }; at: number; refreshAt: number };
 const cache = new Map<string, Snapshot>();
 const pending = new Map<string, Promise<Snapshot>>();
 

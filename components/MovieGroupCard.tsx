@@ -75,7 +75,7 @@ export function MovieGroupCard({
             accent={group.displayAccent}
             alt={group.displayName}
             sizes="(max-width: 640px) calc(50vw - 23px), (max-width: 768px) calc(33vw - 20px), (max-width: 1152px) calc(25vw - 19px), 270px"
-            variants={home ? group.displayVariants : undefined}
+            variants={group.displayVariants}
             priority={priority}
           />
         ) : (

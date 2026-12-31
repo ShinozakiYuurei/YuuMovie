@@ -108,7 +108,7 @@ export function SeatPlan({ row }: { row: ShowRow }) {
       </div>}
       <div id={id} hidden={!open}>
         {result ? <MapView plan={result} zoom={zoom} /> : <div className={styles.loading}>正在載入座位圖…</div>}
-        <p className={styles.caption}>{snapshot && <>擷取於 {new Date(snapshot.at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Hong_Kong' })} · </>}{layoutOnly ? '僅顯示座位分佈，已售及可選座位請於院線購票頁查閱。' :
+        <p className={styles.caption}>{snapshot && snapshot !== 'error' && <>擷取於 {new Date(snapshot.at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Hong_Kong' })} · </>}{layoutOnly ? '僅顯示座位分佈，已售及可選座位請於院線購票頁查閱。' :
             row.source === 'goldenscene' ? '座位資料來自 HK Movie，或有約 15 分鐘延遲，請以院線為準。' :
             (result?.simplified ? '按座號排列，通道以院線為準。' : '') + '座位狀態或有延遲，請於院線購票頁選座。'}</p>
       </div>

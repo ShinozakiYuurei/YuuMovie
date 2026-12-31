@@ -24,7 +24,7 @@ function PosterRequest({ src, alt, sizes, priority, preview, accent, variants, d
   const [original, setOriginal] = useState(false);
   // Serve local thumbnails through the site CDN and reuse its connection.
   const base = src.replace(/^https:\/\/imgmove\.yuurei\.de\/posters\//, '/posters/');
-  const candidates = useMemo(() => variants?.map(width => base.replace('.webp', '-card' + width + '.webp')) ?? [], [base, variants]);
+  const candidates = useMemo(() => variants?.map(width => base.replace('.webp', '-card' + width + '.webp') + (width < 400 ? '?v=1' : '')) ?? [], [base, variants]);
   const srcSet = candidates.length ? [
     ...candidates.map((url, i) => url + ' ' + variants![i] + 'w'), src + ' 800w',
   ].join(', ') : undefined;
