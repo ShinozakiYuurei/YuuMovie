@@ -147,6 +147,9 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 	byID := &doubanIDRun{subjects: make(map[string]*douban.Subject)}
 	start := time.Now()
 
+	if !opt.DoubanSince.IsZero() {
+		list = includeDoubanAliases(list, todo, cache, opt.DoubanSince)
+	}
 	for _, item := range list {
 		if ctx.Err() != nil {
 			return result, ctx.Err()
@@ -167,7 +170,8 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 	}
 
 	if opt.DoubanSince.IsZero() && !opt.NoDouban && byID.blocked && result.DoubanDeferred > 0 {
-		return result, fmt.Errorf("Douban by-ID refresh stopped after %d verified IDs and %d deferred IDs: the provider is limiting this run; rerun the bounded Douban catch-up after the cooldown", result.DoubanChecked, result.DoubanDeferred)
+		// A provider limit must not prevent publishing verified scores and IMDb updates.
+		r.store.log("Douban by-ID limited: %d verified rows, %d deferred; retry oldest first next run", result.DoubanChecked, result.DoubanDeferred)
 	}
 
 	r.store.log("done: %d films (IMDb new %d, reused %d; douban new %d) in %s",
@@ -253,6 +257,24 @@ func (r *Runner) selectWork(todo []*planItem, cache *Cache, manual map[string]ma
 		}
 	}
 	return out
+}
+
+// Apply the per-ID budget before adding aliases. Each alias still passes the
+// listing checks, and refreshDoubanID shares the response within this run.
+func includeDoubanAliases(list, todo []*planItem, cache *Cache, since time.Time) []*planItem {
+	ids := map[string]bool{}
+	selected := map[string]bool{}
+	for _, item := range list {
+		ids[cache.Entries[item.Key].Douban.ID] = true
+		selected[item.Key] = true
+	}
+	for _, item := range todo {
+		row := cache.Entries[item.Key]
+		if !selected[item.Key] && row != nil && row.Douban != nil && !row.Douban.NotFound && ids[row.Douban.ID] && row.Douban.At.Before(since) {
+			list = append(list, item)
+		}
+	}
+	return list
 }
 
 func oldestDoubanFirst(items []*planItem, cache *Cache) []*planItem {

@@ -27,7 +27,7 @@ func TestSelectDoubanCatchup(t *testing.T) {
 func TestSelectDoubanCatchupDeduplicatesIDs(t *testing.T) {
 	cutoff := time.Now()
 	cache := &Cache{Entries: map[string]*Entry{
-		"base": {Douban: &Douban{ID: "123", At: cutoff.Add(-time.Hour)}},
+		"base":  {Douban: &Douban{ID: "123", At: cutoff.Add(-time.Hour)}},
 		"alias": {Douban: &Douban{ID: "123", At: cutoff.Add(-time.Hour)}},
 		"other": {Douban: &Douban{ID: "124", At: cutoff.Add(-time.Hour)}},
 	}}
@@ -35,6 +35,16 @@ func TestSelectDoubanCatchupDeduplicatesIDs(t *testing.T) {
 	selected := (&Runner{}).selectWork(todo, cache, nil, cutoff, Options{DoubanOnly: true, DoubanSince: cutoff})
 	if len(selected) != 2 {
 		t.Fatalf("selected %d alias rows, want two distinct IDs", len(selected))
+	}
+	got := includeDoubanAliases(selected[:1], todo, cache, cutoff)
+	if len(got) != 2 || got[0].Key != "base" || got[1].Key != "alias" {
+		t.Fatal("ID budget must include aliases but not another subject")
+	}
+}
+
+func TestNothingMoreToSayRejectsTVSeries(t *testing.T) {
+	if douban.ListingMatch("玲瓏", "Nothing More To Say", 2026, "玲珑", 2021, 0) || !douban.ListingMatch("玲瓏", "Nothing More To Say", 2026, "玲珑", 2026, 0) {
+		t.Fatal("same-name series must not supply the film rating")
 	}
 }
 
