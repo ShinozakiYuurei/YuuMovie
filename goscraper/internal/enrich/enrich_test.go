@@ -168,6 +168,10 @@ func TestIMDbFallbackAllowed(t *testing.T) {
 	if !cachedCandidateFitsListing(&ordinary, translatedCached) {
 		t.Fatal("a valid cached IMDb title must survive Chinese-to-English name differences")
 	}
+	chineseOnly := planItem{NameZh: "悲情城市", Year: 2026}
+	if !cachedCandidateFitsListing(&chineseOnly, translatedCached) {
+		t.Fatal("a valid existing cache row must survive when the venue supplied no English title")
+	}
 	old := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{Title: "The End of Evangelion", Year: 1999}}, Query: "The End of Evangelion"}
 	if imdbFallbackAllowed(old, &current, 1999, false) {
 		t.Fatal("an unrelated old namesake must stay blocked without reissue evidence")

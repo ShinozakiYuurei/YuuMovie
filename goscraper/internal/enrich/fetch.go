@@ -152,9 +152,12 @@ func imdbFallbackAllowed(candidate imdb.Resolved, item *planItem, doubanYear int
 	if stageCompany(item) != "" && !resolvedFitsListing(item, candidate) {
 		return false
 	}
-	if nearYear(candidate.Candidate.Year, item.Year) {
+	if stageCompany(item) == "" && nearYear(candidate.Candidate.Year, item.Year) {
 		return doubanYear == 0 || imdb.YearGateOk(candidate.Candidate.Year, doubanYear, true, candidate.Candidate.Title,
 			imdb.YearGateOptions{VenueName: venueName(item), HKYear: item.Year})
+	}
+	if stageCompany(item) != "" && nearYear(candidate.Candidate.Year, item.Year) {
+		return true
 	}
 	return reissueEvidence && imdb.MatchesDoubanYear(candidate.Candidate.Year, doubanYear)
 }
@@ -315,9 +318,13 @@ func cachedCandidateFitsListing(item *planItem, previous *IMDb) bool {
 		// Existing ordinary-film IDs were resolved by the title matcher when
 		// their cache row was created. Translated Chinese titles cannot be
 		// compared to their English IMDb titles here, so don't invalidate valid
-		// historical IDs using a title-only second guess. Cross-source year
-		// checks still reject known same-name mismatches where Douban is present.
-		return true
+		// historical IDs using an unrestricted title-only guess. Accept an exact
+		// English-title match or conservative containment while keeping the year's
+		// independent Douban gate responsible for known same-name mismatches.
+		if strings.TrimSpace(item.NameEn) == "" {
+			return true
+		}
+		return translatedTitleMatches(item, deref(previous.Title))
 	}
 	if company != "" && enrichkey.StageCompany(deref(previous.Title)) != company {
 		return false
@@ -326,6 +333,36 @@ func cachedCandidateFitsListing(item *planItem, previous *IMDb) bool {
 		return false
 	}
 	return true
+}
+
+func translatedTitleMatches(item *planItem, title string) bool {
+	normalizedTitle := imdb.Norm(title)
+	if normalizedTitle == "" {
+		return false
+	}
+	for _, raw := range []string{item.NameZh, item.NameEn} {
+		query := imdb.Norm(cleanBrackets(raw))
+		if strings.TrimSpace(query) == "" {
+			continue
+		}
+		if query == normalizedTitle {
+			return true
+		}
+		if strings.Contains(query, normalizedTitle) && titleRatio(query, normalizedTitle) >= 0.55 {
+			return true
+		}
+	}
+	return false
+}
+
+func titleRatio(a, b string) float64 {
+	if len(a) > len(b) {
+		return float64(len(b)) / float64(len(a))
+	}
+	if len(b) == 0 {
+		return 0
+	}
+	return float64(len(a)) / float64(len(b))
 }
 
 // expandQueries builds the search terms, keeping their order and dropping
