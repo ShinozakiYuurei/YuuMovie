@@ -260,6 +260,8 @@ vps "SITE_DOMAIN='$SITE_DOMAIN_VAL' bash /tmp/hkmovie-deploy-scripts/sync-nginx-
 # （rebuild-static.sh 里该开关默认 0，评分定时器仍保持「失败即失败」的严格语义。）
 vps "sudo -u hkmovie APP_DIR='$APP_DIR' SCRAPE='$DEPLOY_SCRAPE' ONLY='$DEPLOY_ONLY' ENRICH='$DEPLOY_ENRICH' FORCE_REFRESH='$DEPLOY_ENRICH' ENRICH_OPTIONAL='1' bash /tmp/hkmovie-vps-deploy.sh '$BRANCH'"
 
+vps "sudo APP_DIR='$APP_DIR' bash '$APP_DIR/deploy/setup-seatmap.sh'"
+
 # 安装独立的每小时评分定时器。
 #
 # ★ 2026-10-11 起不再 --run-now：默认部署不刷评分（见 DEPLOY_ENRICH），

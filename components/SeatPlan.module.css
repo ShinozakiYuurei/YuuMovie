@@ -1,0 +1,44 @@
+.panel, .note {
+  color: var(--hkm-fg);
+  border-bottom: 1px solid var(--hkm-hairline);
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.note, .head, .legend, .legend span { display: flex; align-items: center; }
+.note, .head { justify-content: space-between; }
+.note, .caption, .loading { color: var(--hkm-fg-muted); }
+.note { padding-bottom: 8px; }
+.head { margin: -7px 0 0; }
+.head button, .note button {
+  min-height: 44px;
+  min-width: 44px;
+  font-weight: 600;
+  color: var(--hkm-fg);
+  border-radius: 10px;
+}
+.head button:first-child { font-size: 14px; font-weight: 700; }
+.head button:hover, .note button:hover { background: var(--hkm-veil-strong); }
+.legend { flex-wrap: wrap; justify-content: center; gap: 4px 14px; padding-bottom: 9px; }
+.legend span { gap: 4px; white-space: nowrap; color: var(--ink); }
+.legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--fill); border: 1px solid var(--line); }
+.free { --ink: var(--hkm-seat-plenty-fg); --fill: var(--hkm-seat-plenty-bg); --line: var(--hkm-seat-plenty-border); }
+.sold { --ink: var(--hkm-seat-few-fg); --fill: var(--hkm-seat-few-bg); --line: var(--hkm-seat-few-border); }
+.unknown, .blocked, .wheelchair { --ink: var(--hkm-fg-muted); --fill: var(--hkm-veil-strong); --line: var(--hkm-hairline-strong); }
+.unknown { --ink: var(--hkm-fg-soft); --line: var(--hkm-fg-muted); }
+.wheelchair { --ink: var(--hkm-fg); --line: var(--hkm-fg-muted); }
+.viewport, .loading { --map-height: min(36dvh, 360px); max-height: var(--map-height); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.loading { height: 30dvh; display: grid; place-items: center; }
+.chart { margin: auto; }
+.screen { width: 76%; margin: 0 auto 8px; border-top: 2px solid var(--hkm-hairline-strong); border-radius: 50%; padding-top: 3px; text-align: center; letter-spacing: .4em; color: var(--hkm-fg-muted); }
+.map { width: 100%; display: block; }
+.map text { text-anchor: middle; dominant-baseline: central; font: 600 15px system-ui, sans-serif; fill: var(--ink, var(--hkm-fg-muted)); }
+.map rect { fill: var(--fill); stroke: var(--line); }
+.caption { text-align: center; margin: 7px 0 9px; }
+@media (min-width: 640px) {
+  .legend { margin: -32px 115px 0; min-height: 32px; }
+}
+@media (max-height: 600px) {
+  .viewport, .loading { --map-height: max(110px, 26dvh); }
+  .caption { display: none; }
+}

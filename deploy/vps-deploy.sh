@@ -299,6 +299,7 @@ if command -v go >/dev/null 2>&1 && [ -d goscraper ]; then
   log "构建 Go 抓取工具链"
   mkdir -p bin
   ( cd goscraper && \
+    go build -o ../bin/seatmap ./cmd/seatmap && \
     go build -o ../bin/scrape ./cmd/scrape && \
     go build -o ../bin/enrich-run ./cmd/enrich-run && \
     go build -o ../bin/synopsis-run ./cmd/synopsis-run && \

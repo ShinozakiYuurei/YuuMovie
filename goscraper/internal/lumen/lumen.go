@@ -36,6 +36,7 @@ const cinemaID = "lumen-1001"
 const cinemaCode = "1001"
 
 var (
+	houseRe         = regexp.MustCompile(`(?i)cinema-screen-name"[^>]*>\s*Lumen Cinema\s*-\s*([^<]+)<`)
 	detailHrefRe    = regexp.MustCompile(`(?i)href="([^"]*?/Browsing/Movies/Details/[^"]+)"`)
 	filmIDRe        = regexp.MustCompile(`(?i)Details/(f-[^/?]+)`)
 	runTimeRe       = regexp.MustCompile(`(?i)Run Time:\s*</label>\s*<span>(\d+)`)
@@ -266,6 +267,7 @@ func (s *Scraper) fillPrices(ctx context.Context, shows []model.Show) {
 		if err != nil {
 			return
 		}
+		shows[i].HouseName = strings.TrimSpace(htmlx.FirstMatch(houseRe, string(page)))
 		m := priceRe.FindStringSubmatch(string(page))
 		if m == nil {
 			return
@@ -284,6 +286,15 @@ func (s *Scraper) fillPrices(ctx context.Context, shows []model.Show) {
 			shows[i].Price = p
 		}
 	}
+}
+
+// SessionHouse supports existing schedules missing the room name.
+func SessionHouse(ctx context.Context, session string) string {
+	page, err := New().Client.GetWithCookieRedirect(ctx, Base+"/Ticketing/visSelectTickets.aspx?cinemacode=1001&txtSessionId="+url.QueryEscape(session)+"&visLang=1")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(htmlx.FirstMatch(houseRe, string(page)))
 }
 
 // quickTicketRow is one entry of the QuickTickets Sessions response.

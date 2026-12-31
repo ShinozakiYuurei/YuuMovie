@@ -2593,6 +2593,8 @@ button:active:not(:disabled),
 
 /* 已選場次確認欄 */
 .hkm-confirm-bar {
+  max-height: calc(100dvh - 4rem);
+  overflow-y: auto;
   position: fixed;
   left: 50%;
   bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));

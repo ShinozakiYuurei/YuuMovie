@@ -8,6 +8,7 @@ import { fromCompact } from '@/lib/compact';
 import { isLiveShow } from '@/lib/live';
 import { estimatedTotal } from '@/lib/showtime-options';
 import { FeeLine } from './FeeLine';
+import { SeatPlan } from './SeatPlan';
 import type { CompactRows } from '@/lib/compact';
 import type { Facets, ShowRow } from '@/lib/data';
 import { FilterDropdown } from './FilterDropdown';
@@ -380,6 +381,17 @@ export function ShowtimeExplorer({
   const total = selectedRow ? estimatedTotal(selectedRow) : null;
   // 只有手動點選才捲動，還原上次選擇時讓電影資料卡留在首屏。
   const scrollToSelection = useRef(false);
+  const spacerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const spacer = spacerRef.current;
+    const bar = spacer?.previousElementSibling;
+    if (!bar || !spacer) return;
+    const observer = new ResizeObserver(() => {
+      spacer.style.height = (bar.clientHeight + 40) + 'px';
+    });
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [selectedRow?.id]);
   const toggleSelect = (id: string) => {
     scrollToSelection.current = id !== selectedId;
     setSelectedId((prev) => (prev === id ? null : id));
@@ -615,6 +627,7 @@ export function ShowtimeExplorer({
             aria-label="已選場次確認"
             aria-live="polite"
           >
+            <SeatPlan key={selectedRow.bookingUrl + selectedRow.id} row={selectedRow} />
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="mt-0.5 text-sm font-bold leading-snug text-fg">
@@ -641,7 +654,11 @@ export function ShowtimeExplorer({
                 >
                   取消選擇
                 </button>
-                {selectedRow.bookingUrl ? (
+                {selectedRow.source === 'lux' ? (
+                  <a href="tel:+85223657116" className="hkm-confirm-cta flex-1 px-4 py-2.5 text-center text-sm sm:flex-none">
+                    票房 2365 7116
+                  </a>
+                ) : selectedRow.bookingUrl ? (
                   <a
                     href={selectedRow.bookingUrl}
                     target="_blank"
@@ -659,7 +676,7 @@ export function ShowtimeExplorer({
               </div>
             </div>
           </div>
-          <div className="order-last h-52 sm:h-32" aria-hidden />
+          <div className="order-last h-52 sm:h-32" ref={spacerRef} aria-hidden />
         </>
       )}
 

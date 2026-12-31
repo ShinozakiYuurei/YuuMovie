@@ -106,6 +106,10 @@ func addDays(date string, n int) string {
 // name merged into a single map, which is why all three are merged before
 // signing rather than signed separately.
 func (s *Scraper) callOnce(ctx context.Context, method string, extra map[string]string) (*bizValue, error) {
+	return s.callAt(ctx, apiURL, method, extra)
+}
+
+func (s *Scraper) callAt(ctx context.Context, endpoint, method string, extra map[string]string) (*bizValue, error) {
 	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
 
 	query := map[string]string{
@@ -151,7 +155,7 @@ func (s *Scraper) callOnce(ctx context.Context, method string, extra map[string]
 		body.Set(k, v)
 	}
 
-	target := apiURL + "?" + values.Encode()
+	target := endpoint + "?" + values.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(body.Encode()))
 	if err != nil {
 		return nil, err
