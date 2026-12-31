@@ -33,8 +33,7 @@ func (r *Runner) processOne(
 	now time.Time,
 	opt Options,
 	doubanDone *int,
-	byIDFails *int,
-	byIDDegraded *bool,
+	byID *doubanIDRun,
 	doubanDegraded *bool,
 	result *Result,
 ) *Entry {
@@ -64,7 +63,7 @@ func (r *Runner) processOne(
 		// Re-probe every 30 films: rate limiting can begin mid-run (measured: fine
 		// at 18:33, empty from 18:37), and a probe at the start alone does not catch
 		// it, which would write false misses for the second half.
-		if !opt.Dry && !*doubanDegraded && !opt.DoubanOnly &&
+		if !opt.Dry && !*doubanDegraded && opt.DoubanSince.IsZero() &&
 			*doubanDone > 0 && *doubanDone%probeEvery == 0 {
 			found, err := r.douban.Resolve(ctx, probeZh, probeEn, 0, douban.MatchOptions{})
 			if err != nil || found == nil {
@@ -73,7 +72,10 @@ func (r *Runner) processOne(
 			}
 		}
 		*doubanDone++
-		r.refreshDouban(ctx, row, item, name, now, opt, byIDFails, byIDDegraded, *doubanDegraded, result)
+		r.refreshDouban(ctx, row, item, name, now, opt, byID, *doubanDegraded, result)
+	}
+	if opt.DoubanOnly {
+		return row
 	}
 
 	// ---------- IMDb ----------

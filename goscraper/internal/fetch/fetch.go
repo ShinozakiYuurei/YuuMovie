@@ -14,6 +14,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -93,8 +94,11 @@ func New(opts ...Option) *Client {
 // ErrStatus is returned for a non-2xx response, so callers can tell a 404
 // from a network failure.
 type ErrStatus struct {
-	URL    string
-	Status int
+	URL        string
+	Status     int
+	RetryAfter time.Duration
+	// Body is a bounded error payload, separate from the log message.
+	Body []byte
 }
 
 func (e *ErrStatus) Error() string { return fmt.Sprintf("GET %s: HTTP %d", e.URL, e.Status) }
@@ -142,10 +146,15 @@ func (c *Client) do(ctx context.Context, method, rawURL string, headers map[stri
 	var lastErr error
 	for attempt := 0; attempt <= c.retries; attempt++ {
 		if attempt > 0 {
+			delay := c.jitter()
+			var statusError *ErrStatus
+			if errors.As(lastErr, &statusError) && statusError.Status == http.StatusTooManyRequests && statusError.RetryAfter > delay {
+				delay = statusError.RetryAfter
+			}
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-time.After(c.jitter()):
+			case <-time.After(delay):
 			}
 		}
 		data, err := c.once(ctx, method, rawURL, headers, body...)
@@ -186,10 +195,32 @@ func (c *Client) once(ctx context.Context, method, rawURL string, headers map[st
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return nil, &ErrStatus{URL: rawURL, Status: resp.StatusCode}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, &ErrStatus{
+			URL:        rawURL,
+			Status:     resp.StatusCode,
+			RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
+			Body:       body,
+		}
 	}
 	return io.ReadAll(resp.Body)
+}
+
+func parseRetryAfter(value string, now time.Time) time.Duration {
+	if value == "" {
+		return 0
+	}
+	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil && seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	date, err := http.ParseTime(value)
+	if err != nil {
+		return 0
+	}
+	if delay := date.Sub(now); delay > 0 {
+		return delay
+	}
+	return 0
 }
 
 // newBytesReader avoids importing bytes just for one reader.

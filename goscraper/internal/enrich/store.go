@@ -54,6 +54,8 @@ type Options struct {
 	NoDouban bool
 	// DoubanOnly refreshes Douban and leaves IMDb alone.
 	DoubanOnly bool
+	// DoubanSince limits a Douban-only catch-up to IDs last checked before this time.
+	DoubanSince time.Time
 	// Log receives progress lines.
 	Log func(string)
 }

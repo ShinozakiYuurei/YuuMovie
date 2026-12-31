@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"sort"
 	"strings"
 	"time"
 
@@ -42,14 +43,24 @@ const ratingPauseMin, ratingPauseMax = 180, 420
 // doubanPause is the wait after a Douban search.
 const doubanPauseMin, doubanPauseMax = 250, 450
 
+const doubanIDPauseMin, doubanIDPauseMax = 900, 1300
+
+type doubanIDRun struct {
+	subjects map[string]*douban.Subject
+	failures int
+	blocked  bool
+}
+
 // Result is what a run reports back.
 type Result struct {
-	Planned    int
-	Work       int
-	Processed  int
-	IMDBHits   int
-	DoubanHits int
-	Reused     int
+	Planned        int
+	Work           int
+	Processed      int
+	IMDBHits       int
+	DoubanHits     int
+	DoubanChecked  int
+	DoubanDeferred int
+	Reused         int
 }
 
 // Runner performs one pass.
@@ -103,7 +114,7 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 	// the input. The two live in separate try blocks because Douban being down
 	// must not stop IMDb.
 	doubanDegraded := false
-	if !opt.NoDouban && !opt.Dry {
+	if !opt.NoDouban && !opt.Dry && opt.DoubanSince.IsZero() {
 		found, err := r.douban.Resolve(ctx, probeZh, probeEn, 0, douban.MatchOptions{})
 		if err != nil || found == nil {
 			doubanDegraded = true
@@ -132,8 +143,8 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 	}
 
 	result := Result{Planned: len(plan), Work: len(work)}
-	var doubanDone, byIDFails int
-	byIDDegraded := false
+	var doubanDone int
+	byID := &doubanIDRun{subjects: make(map[string]*douban.Subject)}
 	start := time.Now()
 
 	for _, item := range list {
@@ -141,7 +152,7 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 			return result, ctx.Err()
 		}
 		row := r.processOne(ctx, cache, manual, item, now, opt,
-			&doubanDone, &byIDFails, &byIDDegraded, &doubanDegraded, &result)
+			&doubanDone, byID, &doubanDegraded, &result)
 		if err := r.store.save(cache); err != nil {
 			return result, err
 		}
@@ -163,6 +174,16 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 
 // selectWork picks the films this run should touch.
 func (r *Runner) selectWork(todo []*planItem, cache *Cache, manual map[string]map[string]any, now time.Time, opt Options) []*planItem {
+	if opt.DoubanOnly && !opt.DoubanSince.IsZero() {
+		var out []*planItem
+		for _, item := range todo {
+			if row := cache.Entries[item.Key]; row != nil && row.Douban != nil && row.Douban.ID != "" &&
+				!row.Douban.NotFound && row.Douban.At.Before(opt.DoubanSince) {
+				out = append(out, item)
+			}
+		}
+		return oldestDoubanFirst(out, cache)
+	}
 	if opt.ForceRefresh {
 		// A forced refresh covers more than the recognised rows. It also has to
 		// cover films with NO record at all, and rows whose only record is a miss
@@ -189,7 +210,10 @@ func (r *Runner) selectWork(todo []*planItem, cache *Cache, manual map[string]ma
 				out = append(out, item)
 			}
 		}
-		return out
+		if opt.NoDouban {
+			return out
+		}
+		return oldestDoubanFirst(out, cache)
 	}
 
 	if opt.DoubanOnly {
@@ -223,6 +247,19 @@ func (r *Runner) selectWork(todo []*planItem, cache *Cache, manual map[string]ma
 		}
 	}
 	return out
+}
+
+func oldestDoubanFirst(items []*planItem, cache *Cache) []*planItem {
+	lastCheck := func(item *planItem) time.Time {
+		if row := cache.Entries[item.Key]; row != nil && row.Douban != nil && row.Douban.ID != "" {
+			return row.Douban.At
+		}
+		return time.Time{}
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		return lastCheck(items[i]).Before(lastCheck(items[j]))
+	})
+	return items
 }
 
 // filterOnly keeps the films whose key contains one of the given strings.

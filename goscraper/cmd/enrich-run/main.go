@@ -36,6 +36,7 @@ func main() {
 	doubanDays := flag.Int("douban-refresh-days", 14, "Douban freshness window in days")
 	noDouban := flag.Bool("no-douban", false, "turn Douban off")
 	doubanOnly := flag.Bool("douban-only", false, "refresh Douban and leave IMDb alone")
+	doubanSince := flag.String("douban-since", "", "only check previously matched Douban IDs last checked before this RFC3339 time")
 	flag.Parse()
 
 	rootVal := *root
@@ -48,6 +49,16 @@ func main() {
 	}
 	forceVal := *force || os.Getenv("FORCE_REFRESH") == "1"
 	noDoubanVal := *noDouban || os.Getenv("NO_DOUBAN") == "1" || os.Getenv("DOUBAN") == "0"
+	var since time.Time
+	if *doubanSince != "" {
+		var err error
+		since, err = time.Parse(time.RFC3339, *doubanSince)
+		if err != nil || !*doubanOnly || noDoubanVal {
+			fmt.Fprintln(os.Stderr, "-douban-since requires an RFC3339 timestamp and -douban-only with Douban enabled")
+			os.Exit(2)
+		}
+		forceVal = true
+	}
 
 	var filters []string
 	if *only != "" {
@@ -67,6 +78,7 @@ func main() {
 		DoubanRefreshDays: *doubanDays,
 		NoDouban:          noDoubanVal,
 		DoubanOnly:        *doubanOnly,
+		DoubanSince:       since,
 		Log:               func(line string) { fmt.Println(line) },
 	}
 
@@ -84,6 +96,7 @@ func main() {
 		result.Planned, result.Work, result.Processed,
 		result.IMDBHits, result.DoubanHits, result.Reused,
 		time.Since(start).Round(time.Second))
+	fmt.Printf("douban_by_id_checked=%d douban_by_id_deferred=%d\n", result.DoubanChecked, result.DoubanDeferred)
 
 	if outVal != "" {
 		raw, err := runner.CacheJSON()

@@ -2,6 +2,7 @@ package enrich
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -31,8 +32,7 @@ func (r *Runner) refreshDouban(
 	name string,
 	now time.Time,
 	opt Options,
-	byIDFails *int,
-	byIDDegraded *bool,
+	byID *doubanIDRun,
 	searchBlocked bool,
 	result *Result,
 ) {
@@ -65,35 +65,24 @@ func (r *Runner) refreshDouban(
 		notAFilm := !douban.IsMovieSubjectURL(row.Douban.URL)
 		wrongMatch := !douban.ListingMatch(item.NameZh, item.NameEn, item.Year, deref(row.Douban.Title), row.Douban.Year, imdbOriginalYear(row, item))
 		if notAFilm || wrongMatch {
+			if !opt.DoubanSince.IsZero() {
+				result.DoubanDeferred++
+				r.store.log("  douban %s: the cached match needs revalidation before refreshing by ID", name)
+				return
+			}
 			row.Douban = nil
 			staleDouban = true
 			r.store.log("  douban %s: the cached entry is no longer valid, searching again", name)
 		}
 	}
 
-	if opt.ForceRefresh && row.Douban != nil && row.Douban.ID != "" && !*byIDDegraded {
-		subject, err := r.douban.SubjectByID(ctx, row.Douban.ID)
-		if err == nil && subject != nil {
-			*byIDFails = 0
-			// Only overwrite when a score came back. A null keeps the known value
-			// rather than risking zeroing a score on one odd response.
-			if subject.Rating != nil {
-				row.Douban.Rating = subject.Rating
-				row.Douban.RatingState = "rated"
-				result.DoubanHits++
-			}
-			row.Douban.At = time.Now().UTC()
-		} else if err != nil {
-			r.store.log("  douban %s: by-id refresh failed", name)
-		} else {
-			*byIDFails++
-			if *byIDFails >= byIDDegradeAt {
-				*byIDDegraded = true
-				r.store.log("  douban by-id refresh failed %d times in a row (looks rate limited); skipping by-id refresh for the rest of this run",
-					*byIDFails)
-			}
+	if row.Douban != nil && row.Douban.ID != "" {
+		if opt.ForceRefresh || !doubanFresh {
+			r.refreshDoubanID(ctx, row.Douban, name, byID, result)
 		}
-		r.pause(doubanPauseMin, doubanPauseMax)
+		return
+	}
+	if !opt.DoubanSince.IsZero() {
 		return
 	}
 
@@ -147,6 +136,44 @@ func (r *Runner) refreshDouban(
 	if row.Douban == nil || row.Douban.NotFound || !douban.IsMovieSubjectURL(row.Douban.URL) {
 		row.Douban = &Douban{NotFound: true, At: time.Now().UTC()}
 	}
+}
+
+func (r *Runner) refreshDoubanID(ctx context.Context, cached *Douban, name string, run *doubanIDRun, result *Result) {
+	subject, seen := run.subjects[cached.ID]
+	if !seen && !run.blocked {
+		var err error
+		subject, err = r.douban.SubjectByID(ctx, cached.ID)
+		run.subjects[cached.ID] = subject
+		if err == nil {
+			run.failures = 0
+		} else {
+			run.failures++
+			r.store.log("  douban %s: by-id refresh failed (%v)", name, err)
+			run.blocked = errors.Is(err, douban.ErrSubjectBlocked) || run.failures >= byIDDegradeAt
+			if run.blocked {
+				r.store.log("  douban: stopping by-id requests for this run; unchecked entries will be retried later")
+			}
+		}
+		if !run.blocked {
+			r.pause(doubanIDPauseMin, doubanIDPauseMax)
+		}
+	}
+	if subject == nil {
+		result.DoubanDeferred++
+		return
+	}
+	// A verified subject can be unrated. Preserve a previously known score
+	// and distinguish a successful check from a failed request by timestamp.
+	if subject.Rating != nil {
+		if cached.Rating == nil || *cached.Rating != *subject.Rating {
+			r.store.log("  douban %s: subject %s rating %.1f", name, cached.ID, *subject.Rating)
+		}
+		cached.Rating = subject.Rating
+		cached.RatingState = "rated"
+		result.DoubanHits++
+	}
+	cached.At = time.Now().UTC()
+	result.DoubanChecked++
 }
 
 // imdbOriginalYear returns a verified IMDb year for a reissue. It does not use

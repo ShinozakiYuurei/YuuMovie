@@ -30,10 +30,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ShinozakiYuurei/YuuMovie/goscraper/internal/fetch"
 )
@@ -90,14 +94,18 @@ type Subject struct {
 
 // client talks to both endpoints.
 type client struct {
-	hc *fetch.Client
+	hc        *fetch.Client
+	subjectHC *fetch.Client
 }
 
 // newClient builds a client with the per-endpoint agents. Both are set per
 // request rather than on the client, because the two endpoints reject each
 // other's agent.
 func newClient() *client {
-	return &client{hc: fetch.New(fetch.WithRetries(1))}
+	return &client{
+		hc:        fetch.New(fetch.WithRetries(1)),
+		subjectHC: fetch.New(fetch.WithRetries(0), fetch.WithTimeout(12*time.Second)),
+	}
 }
 
 // subjectIDRe pulls the numeric id out of a subject URL.
@@ -173,38 +181,56 @@ func (c *client) Suggest(ctx context.Context, query string) ([]Card, error) {
 // robots: m.douban.com/robots.txt disallows only notification_chart and market;
 // this endpoint is not on the list, unlike the /j/ path on www.
 //
-// A nil result means the request failed or was limited, and the caller must not
-// write that to the cache.
+// An error leaves the cached score and its last successful refresh intact.
 func (c *client) SubjectByID(ctx context.Context, id string) (*Subject, error) {
 	if id == "" {
-		return nil, nil
+		return nil, fmt.Errorf("missing Douban subject ID")
 	}
 	raw := rexxarRoot + url.PathEscape(id)
-	body, err := c.hc.GetWithHeaders(ctx, raw, map[string]string{
+	body, err := c.subjectHC.GetWithHeaders(ctx, raw, map[string]string{
 		"User-Agent": mobileAgent,
 		"Referer":    "https://m.douban.com/",
 		"Accept":     "application/json",
 	})
-	if err != nil {
-		return nil, err
+	return decodeSubject(id, body, err)
+}
+
+// ErrSubjectBlocked means subsequent requests must wait for the source to
+// reopen access. Douban sends its IP limit as HTTP 400 with JSON code 1309.
+var ErrSubjectBlocked = errors.New("Douban by-ID access limited")
+
+func decodeSubject(id string, body []byte, requestErr error) (*Subject, error) {
+	var status *fetch.ErrStatus
+	if errors.As(requestErr, &status) {
+		body = status.Body
 	}
 	var payload struct {
-		Code   any    `json:"code"`
-		Msg    string `json:"msg"`
-		Title  string `json:"title"`
-		Year   string `json:"year"`
+		Code   json.RawMessage `json:"code"`
+		ID     string          `json:"id"`
+		Msg    string          `json:"msg"`
+		Title  string          `json:"title"`
+		Year   string          `json:"year"`
 		Rating *struct {
 			Value *float64 `json:"value"`
 			Count *int     `json:"count"`
 		} `json:"rating"`
 	}
-	if err := json.Unmarshal(bytes.TrimSpace(body), &payload); err != nil {
-		return nil, err
+	decodeErr := json.Unmarshal(bytes.TrimSpace(body), &payload)
+	if payload.Msg == "subject_ip_rate_limit" || string(payload.Code) == "1309" || string(payload.Code) == `"1309"` || payload.Msg == "need_login" ||
+		(status != nil && (status.Status == http.StatusTooManyRequests || status.Status == http.StatusForbidden || status.Status == http.StatusTeapot || status.Status == http.StatusUnauthorized)) {
+		if status != nil {
+			return nil, fmt.Errorf("%w: HTTP %d, code=%s, message=%q", ErrSubjectBlocked, status.Status, payload.Code, payload.Msg)
+		}
+		return nil, fmt.Errorf("%w: code=%s, message=%q", ErrSubjectBlocked, payload.Code, payload.Msg)
 	}
-	// A limited or signed-out reply carries code plus msg (subject_ip_rate_limit /
-	// need_login) and no title.
-	if payload.Code != nil || payload.Title == "" {
-		return nil, nil
+	if requestErr != nil {
+		return nil, requestErr
+	}
+	if decodeErr != nil {
+		return nil, fmt.Errorf("decode Douban subject: %w", decodeErr)
+	}
+	if payload.ID != id || strings.TrimSpace(payload.Title) == "" {
+		return nil, fmt.Errorf("Douban subject response does not identify requested movie %s", id)
 	}
 	out := &Subject{Title: payload.Title, Year: payload.Year}
 	if payload.Rating != nil {
