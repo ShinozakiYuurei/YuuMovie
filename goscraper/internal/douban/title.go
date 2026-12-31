@@ -189,11 +189,7 @@ func PickCard(cards []Card, year int) *Card {
 		if cards[i].Year != "" {
 			cardYear, _ = strconvAtoi(cards[i].Year)
 		}
-		if cardYear == 0 {
-			// No year on the card: not a reason to reject.
-			return &cards[i]
-		}
-		if cardYear <= year+1 && year-cardYear <= 45 {
+		if withinReleaseWindow(cardYear, year) {
 			return &cards[i]
 		}
 	}

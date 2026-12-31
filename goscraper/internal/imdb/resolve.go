@@ -46,13 +46,17 @@ func NewClient() *Client { return &Client{c: newClient()} }
 // festival run or a filmed theatre production all sit far below it on IMDb.
 // Neither pass loosens the TITLE, because that is what lets an unrelated old film
 // in.
-func (cl *Client) Resolve(ctx context.Context, queries []string, year, limit int) ([]Resolved, error) {
+func (cl *Client) Resolve(ctx context.Context, queries []string, year, limit int, listingCast ...string) ([]Resolved, error) {
 	if limit <= 0 {
 		limit = 5
 	}
 	var found []Resolved
 	seen := map[string]bool{}
 	sawFailure := false
+	cast := ""
+	if len(listingCast) > 0 {
+		cast = listingCast[0]
+	}
 
 	for _, relaxed := range []bool{false, true} {
 		for _, query := range queries {
@@ -63,7 +67,7 @@ func (cl *Client) Resolve(ctx context.Context, queries []string, year, limit int
 			if err != nil {
 				sawFailure = true
 			} else {
-				for _, ranked := range Rank(candidates, query, year, RankOptions{Reissue: relaxed}) {
+				for _, ranked := range Rank(candidates, query, year, RankOptions{Reissue: relaxed, ListingCast: cast}) {
 					if seen[ranked.Candidate.ID] {
 						continue
 					}

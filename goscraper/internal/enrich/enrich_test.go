@@ -3,6 +3,9 @@ package enrich
 import (
 	"testing"
 	"time"
+
+	"github.com/ShinozakiYuurei/YuuMovie/goscraper/internal/enrichkey"
+	"github.com/ShinozakiYuurei/YuuMovie/goscraper/internal/imdb"
 )
 
 // TestNeedsWorkOrder pins the order of the two short-circuits in needsWork,
@@ -147,6 +150,84 @@ func TestExpandQueries(t *testing.T) {
 	}
 	if branded[1] != "Avengers Endgame" {
 		t.Errorf("brand-stripped = %q, want Avengers Endgame", branded[1])
+	}
+}
+
+func TestIMDbFallbackAllowed(t *testing.T) {
+	current := planItem{NameEn: "The End of Evangelion", Queries: []string{"The End of Evangelion"}, Year: 2026}
+	currentRelease := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{Title: "The End of Evangelion", Year: 2026}}, Query: "The End of Evangelion"}
+	if !imdbFallbackAllowed(currentRelease, &current, 2026, false) {
+		t.Fatal("a scored duplicate from the current release year should be eligible")
+	}
+	weakTitle := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{Title: "The End of Oak Street", Year: 2026}}, Query: "The End of Evangelion"}
+	if imdbFallbackAllowed(weakTitle, &current, 2026, false) {
+		t.Fatal("a same-year candidate with a weak title match must stay blocked")
+	}
+	old := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{Title: "The End of Evangelion", Year: 1999}}, Query: "The End of Evangelion"}
+	if imdbFallbackAllowed(old, &current, 1999, false) {
+		t.Fatal("an unrelated old namesake must stay blocked without reissue evidence")
+	}
+	if !imdbFallbackAllowed(old, &current, 1999, true) {
+		t.Fatal("a verified reissue candidate should be eligible when its year matches Douban")
+	}
+
+	stage := planItem{NameEn: "Swan Lake (The Royal Ballet 2026 - 2027)", Queries: []string{"Swan Lake", "Swan Lake (The Royal Ballet 2026 - 2027)"}, Year: 2027}
+	oldStage := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{Title: "Swan Lake", Year: 1991}}, Query: "Swan Lake"}
+	if imdbFallbackAllowed(oldStage, &stage, 2018, true) {
+		t.Fatal("an ordinary old Swan Lake must not replace a Royal Ballet recording")
+	}
+	oldCapture := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{Title: "The Royal Ballet: Swan Lake", Year: 2024}}, Query: "Swan Lake"}
+	if imdbFallbackAllowed(oldCapture, &stage, 2018, true) {
+		t.Fatal("an older stage capture must not replace the current Royal Ballet programme")
+	}
+	capture := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{Title: "The Royal Ballet: Swan Lake", Year: 2027}}, Query: "Swan Lake"}
+	if !imdbFallbackAllowed(capture, &stage, 2018, false) {
+		t.Fatal("a current same-company stage candidate should be eligible")
+	}
+	verified := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{Title: "The Royal Ballet: Swan Lake", Year: 2024, Cast: "Francesca Hayward, William Bracewell"}}, Query: "Swan Lake"}
+	stage.Cast = "Francesca Hayward (Alice), William Bracewell"
+	if !resolvedFitsListing(&stage, verified) {
+		t.Fatal("a same-company recording with a matching cast should be eligible")
+	}
+	otherCompany := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{Title: "Swan Lake from English National Ballet", Year: 2027, Cast: "Francesca Hayward"}}, Query: "Swan Lake"}
+	if imdbFallbackAllowed(otherCompany, &stage, 2018, false) {
+		t.Fatal("a matching year cannot override a different explicit ballet company")
+	}
+}
+
+func TestStageCompanySeparatesDifferentListings(t *testing.T) {
+	items := []*planItem{
+		{NameEn: "Swan Lake (The Royal Ballet 2026-2027)"},
+		{NameEn: "Swan Lake (Paris Opera Ballet 2026-2027)"},
+	}
+	if enrichkey.ListingKey(items[0].NameZh, items[0].NameEn) == enrichkey.ListingKey(items[1].NameZh, items[1].NameEn) {
+		t.Fatal("separate ballet-company listings must not share a score cache key")
+	}
+	if got := stageCompany(items[0]); got != "royal-ballet" {
+		t.Fatalf("stage company = %q, want royal-ballet", got)
+	}
+	if got := stageCompany(items[1]); got != "paris-opera-ballet" {
+		t.Fatalf("stage company = %q, want paris-opera-ballet", got)
+	}
+}
+
+func TestLegacyStageCacheRejectedAndReplacementResolves(t *testing.T) {
+	item := &planItem{NameEn: "Swan Lake (The Royal Ballet 2026-2027)", Queries: []string{"Swan Lake", "Swan Lake (The Royal Ballet 2026-2027)"}, Year: 2027}
+	legacy := &IMDb{ID: "tt32986839", Title: stringPtr("Swan Lake"), Year: 2024, Rating: floatPtr(9.3)}
+	if cachedCandidateFitsListing(item, legacy) {
+		t.Fatal("a legacy bare Swan Lake cache row must not be reused as a Royal Ballet production")
+	}
+	current := imdb.Resolved{Scored: imdb.Scored{Candidate: imdb.Candidate{ID: "tt49238498", Title: "Royal Ballet & Opera - Swan Lake", Year: 2027}}, Query: "Swan Lake (The Royal Ballet 2026-2027)"}
+	if !resolvedFitsListing(item, current) {
+		t.Fatal("the current Royal Ballet & Opera result must pass candidate checks")
+	}
+
+	item.Cast = "Francesca Hayward, William Bracewell"
+	item.NameEn = "Alice's Adventures in Wonderland (The Royal Ballet 2026-2027)"
+	item.Queries = []string{"Alice's Adventures in Wonderland", item.NameEn}
+	olderSameCast := imdb.Candidate{ID: "tt33098234", Title: "RB&O Live: Alice's Adventures in Wonderland", Year: 2024, Cast: item.Cast}
+	if !candidateFitsListing(item, olderSameCast.Title, olderSameCast.Year, olderSameCast.Cast) {
+		t.Fatal("an older Royal Ballet replay with the listed cast should be recognized")
 	}
 }
 

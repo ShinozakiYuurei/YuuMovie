@@ -23,6 +23,9 @@ type MatchOptions struct {
 	Delay time.Duration
 	// Limit caps how many queries are tried. Zero means maxQueries.
 	Limit int
+	// IMDbOriginalYear is an independently matched IMDb premiere year for a
+	// reissue. Zero leaves the ordinary Douban year window in place.
+	IMDbOriginalYear int
 }
 
 // defaultDelay is the pause between searches.
@@ -71,37 +74,12 @@ func (m *Matcher) Resolve(ctx context.Context, zh, en string, year int, opt Matc
 			wait(ctx, delay)
 			continue
 		}
-		if len(cards) > 0 {
-			card := PickCard(cards, year)
-			if card != nil {
-				// A same-source name has to pass the year gate. With both columns
-				// holding the same word there is no translation ambiguity to lean
-				// on, and "which year" is the only axis left:
-				//   Queen Budapest, Hong Kong 2026 -> 《匈牙利狂想曲》1986 (a Queen
-				//     concert)
-				//   Lucky Star, Hong Kong 2026 -> 《幸运星》2007
-				// When Douban cannot find the real film it fills the slot by
-				// relevance, and search_suggest compares no titles at all, so this
-				// year check is the only thing standing between the page and a
-				// stranger's score.
-				//
-				// Only for same-source names: a Hong Kong reissue of a translated
-				// title is decades newer naturally (月黑高飛 in 2026 is The
-				// Shawshank Redemption from 1994), so PickCard's 45-year window is
-				// required for those and must not be tightened here.
-				cardYear := 0
-				if card.Year != "" {
-					cardYear, _ = strconvAtoi(card.Year)
-				}
-				if SameSourceTitle(zh, en) && !CrossYearOk(cardYear, cardYear, year) {
-					continue
-				}
-				return &Match{
-					Card:         *card,
-					Query:        query,
-					Alternatives: alternatives(cards),
-				}, nil
-			}
+		if card := pickListingCard(cards, zh, en, year, opt.IMDbOriginalYear); card != nil {
+			return &Match{
+				Card:         *card,
+				Query:        query,
+				Alternatives: alternatives(cards),
+			}, nil
 		}
 		wait(ctx, delay)
 	}

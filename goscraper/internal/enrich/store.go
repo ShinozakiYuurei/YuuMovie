@@ -82,6 +82,7 @@ type IMDb struct {
 	URL          *string  `json:"imdbUrl"`
 	Title        *string  `json:"imdbTitle"`
 	Year         int      `json:"imdbYear"`
+	Cast         string   `json:"imdbCast,omitempty"`
 	Rating       *float64 `json:"rating"`
 	Votes        *int     `json:"votes"`
 	NotFound     bool     `json:"notFound,omitempty"`
@@ -153,6 +154,7 @@ type Movie struct {
 	NameZh      string  `json:"nameZh"`
 	NameEn      string  `json:"nameEn"`
 	OpeningDate *string `json:"openingDate"`
+	Cast        *string `json:"cast"`
 }
 
 // store reads and writes the cache.
@@ -283,6 +285,7 @@ type planItem struct {
 	NameZh string
 	NameEn string
 	Year   int
+	Cast   string
 	// Queries are the names to search, best first. The English name leads because
 	// IMDb matches it best, with the Chinese name as support.
 	Queries  []string
@@ -297,17 +300,14 @@ func buildPlan(movies []Movie) []*planItem {
 	order := []string{}
 	byKey := map[string]*planItem{}
 	for _, movie := range movies {
-		key := enrichkey.Key(movie.NameZh)
-		if key == "" {
-			key = enrichkey.Key(movie.NameEn)
-		}
+		key := enrichkey.ListingKey(movie.NameZh, movie.NameEn)
 		if key == "" {
 			continue
 		}
 		year := yearOf(movie.OpeningDate)
 		item, seen := byKey[key]
 		if !seen {
-			item = &planItem{Key: key, NameZh: movie.NameZh, NameEn: movie.NameEn, Year: year}
+			item = &planItem{Key: key, NameZh: movie.NameZh, NameEn: movie.NameEn, Year: year, Cast: stringValue(movie.Cast)}
 			for _, name := range []string{movie.NameEn, movie.NameZh} {
 				if name != "" {
 					item.Queries = append(item.Queries, name)
@@ -327,6 +327,9 @@ func buildPlan(movies []Movie) []*planItem {
 		if item.NameEn == "" {
 			item.NameEn = movie.NameEn
 		}
+		if item.Cast == "" {
+			item.Cast = stringValue(movie.Cast)
+		}
 		for _, name := range []string{movie.NameEn, movie.NameZh} {
 			if name != "" && !containsString(item.Queries, name) {
 				item.Queries = append(item.Queries, name)
@@ -338,6 +341,13 @@ func buildPlan(movies []Movie) []*planItem {
 		out = append(out, byKey[key])
 	}
 	return out
+}
+
+func stringValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 // containsString reports whether the list holds the value.

@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/ShinozakiYuurei/YuuMovie/goscraper/internal/fetch"
 )
@@ -42,6 +43,7 @@ const reissueMaxYears = 12
 // restorations reach further than 20 years: Neon Genesis Evangelion 1997 has its
 // Hong Kong release in 2026, 29 years later.
 const reissueMaxYearsStrong = 45
+const verifiedReissueMaxYears = 120
 
 // strongTitle is the score at which a title is considered trustworthy enough to
 // use the wider reissue window.
@@ -258,6 +260,7 @@ type Candidate struct {
 	Title string
 	Year  int
 	QID   string
+	Cast  string
 }
 
 // ttIDRe keeps only real title entries: the suggestion endpoint also returns
@@ -282,6 +285,7 @@ func (c *client) Suggest(ctx context.Context, title string) ([]Candidate, error)
 			L   string `json:"l"`
 			Y   int    `json:"y"`
 			QID string `json:"qid"`
+			S   string `json:"s"`
 		} `json:"d"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
@@ -292,7 +296,7 @@ func (c *client) Suggest(ctx context.Context, title string) ([]Candidate, error)
 		if row.ID == "" || !ttIDRe.MatchString(row.ID) {
 			continue
 		}
-		out = append(out, Candidate{ID: row.ID, Title: row.L, Year: row.Y, QID: row.QID})
+		out = append(out, Candidate{ID: row.ID, Title: row.L, Year: row.Y, QID: row.QID, Cast: row.S})
 	}
 	return out, nil
 }
@@ -343,7 +347,8 @@ type Scored struct {
 // RankOptions loosens the year window for reissues, festival runs and live
 // theatre.
 type RankOptions struct {
-	Reissue bool
+	Reissue     bool
+	ListingCast string
 }
 
 // Rank scores and orders the candidates that clear the bar.
@@ -419,7 +424,7 @@ func scoreCandidate(candidate Candidate, query string, year int, opt RankOptions
 			if base >= strongTitle {
 				cap = reissueMaxYearsStrong
 			}
-			if -d > cap {
+			if -d > cap && !(base >= strongTitle && -d <= verifiedReissueMaxYears && castOverlap(opt.ListingCast, candidate.Cast)) {
 				return Scored{}, false
 			}
 			score += 4
@@ -432,6 +437,30 @@ func scoreCandidate(candidate Candidate, query string, year int, opt RankOptions
 		score -= 10
 	}
 	return Scored{Candidate: candidate, Score: score}, true
+}
+
+var castSplitRe = regexp.MustCompile("[,;、/|]+")
+var castPunctRe = regexp.MustCompile(`[^\pL\pN]`)
+
+func castOverlap(listingCast, candidateCast string) bool {
+	if strings.TrimSpace(listingCast) == "" || strings.TrimSpace(candidateCast) == "" {
+		return false
+	}
+	listing := map[string]bool{}
+	for _, part := range castSplitRe.Split(listingCast, -1) {
+		name := strings.ToLower(castPunctRe.ReplaceAllString(part, ""))
+		if len([]rune(name)) >= 4 {
+			listing[name] = true
+		}
+	}
+	matched := 0
+	for _, part := range castSplitRe.Split(candidateCast, -1) {
+		name := strings.ToLower(castPunctRe.ReplaceAllString(part, ""))
+		if len([]rune(name)) >= 4 && listing[name] {
+			matched++
+		}
+	}
+	return matched >= 2
 }
 
 // TrimmedCandidate renders a candidate the way the cache file records it, as

@@ -2,6 +2,8 @@ package enrich
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ShinozakiYuurei/YuuMovie/goscraper/internal/douban"
@@ -61,9 +63,8 @@ func (r *Runner) refreshDouban(
 	staleDouban := false
 	if row.Douban != nil && row.Douban.ID != "" {
 		notAFilm := !douban.IsMovieSubjectURL(row.Douban.URL)
-		sameSource := douban.SameSourceTitle(item.NameZh, item.NameEn)
-		wrongYear := sameSource && !douban.CrossYearOk(row.Douban.Year, row.Douban.Year, item.Year)
-		if notAFilm || wrongYear {
+		wrongMatch := !douban.ListingMatch(item.NameZh, item.NameEn, item.Year, deref(row.Douban.Title), row.Douban.Year, imdbOriginalYear(row, item))
+		if notAFilm || wrongMatch {
 			row.Douban = nil
 			staleDouban = true
 			r.store.log("  douban %s: the cached entry is no longer valid, searching again", name)
@@ -107,7 +108,9 @@ func (r *Runner) refreshDouban(
 	}
 
 	previous := row.Douban
-	found, err := r.douban.Resolve(ctx, item.NameZh, item.NameEn, item.Year, douban.MatchOptions{})
+	found, err := r.douban.Resolve(ctx, item.NameZh, item.NameEn, item.Year, douban.MatchOptions{
+		IMDbOriginalYear: imdbOriginalYear(row, item),
+	})
 	defer r.pause(doubanPauseMin, doubanPauseMax)
 	if err != nil {
 		r.store.log("  douban %s: %v", name, err)
@@ -146,6 +149,38 @@ func (r *Runner) refreshDouban(
 	}
 }
 
+// imdbOriginalYear returns a verified IMDb year for a reissue. It does not use
+// a current-year entry, which could itself be a same-name false match.
+func imdbOriginalYear(row *Entry, item *planItem) int {
+	if row.IMDb == nil || row.IMDb.NotFound || row.IMDb.ID == "" || row.IMDb.Year == 0 {
+		return 0
+	}
+	if item.Year != 0 && imdbYearDistance(row.IMDb.Year, item.Year) <= 1 {
+		return 0
+	}
+	if row.IMDb.Rating == nil {
+		return 0
+	}
+	for _, candidate := range row.IMDb.Candidates {
+		parts := strings.Split(candidate, ":")
+		if len(parts) != 3 || parts[1] == "?" {
+			continue
+		}
+		candidateYear, err := strconv.Atoi(parts[1])
+		if err == nil && candidateYear != row.IMDb.Year {
+			return 0
+		}
+	}
+	return row.IMDb.Year
+}
+
+func imdbYearDistance(a, b int) int {
+	if a < b {
+		return b - a
+	}
+	return a - b
+}
+
 // refreshIMDb updates one film's IMDb half.
 func (r *Runner) refreshIMDb(
 	ctx context.Context,
@@ -175,7 +210,7 @@ func (r *Runner) refreshIMDb(
 		// A hand-written id is taken as given: title matching sometimes lands on
 		// an unrelated short or television film, and data/enrich-manual.json is
 		// where a human overrides it.
-		refreshed, err := r.fetchImdbByID(ctx, manualIMDbID, row.IMDb)
+		refreshed, err := r.fetchImdbByID(ctx, manualIMDbID, row.IMDb, nil, doubanYear)
 		if err != nil {
 			return err
 		}
@@ -187,7 +222,7 @@ func (r *Runner) refreshIMDb(
 		return nil
 
 	case opt.ForceRefresh && row.IMDb != nil && row.IMDb.ID != "" && !row.IMDb.NotFound && !opt.DoubanOnly:
-		refreshed, err := r.fetchImdbByID(ctx, row.IMDb.ID, row.IMDb)
+		refreshed, err := r.fetchImdbByID(ctx, row.IMDb.ID, row.IMDb, item, doubanYear)
 		if err != nil {
 			return err
 		}
@@ -200,10 +235,10 @@ func (r *Runner) refreshIMDb(
 		// If the refreshed score still conflicts with Douban's year it is not
 		// stored. The id is kept, since the detail page link still uses it.
 		if row.IMDb.Rating != nil &&
-			!imdb.YearGateOk(row.IMDb.Year, doubanYear, true, deref(row.IMDb.Title), imdb.YearGateOptions{
+			(!imdb.YearGateOk(row.IMDb.Year, doubanYear, true, deref(row.IMDb.Title), imdb.YearGateOptions{
 				VenueName: venueName(item),
 				HKYear:    item.Year,
-			}) {
+			}) || stageCompany(item) != "" && !cachedCandidateFitsListing(item, row.IMDb)) {
 			r.store.log("  imdb %s: %s 《%s》%d still fails the year gate (douban %d), not storing the score",
 				name, row.IMDb.ID, deref(row.IMDb.Title), row.IMDb.Year, doubanYear)
 			row.IMDb.Rating = nil

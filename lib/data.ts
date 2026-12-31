@@ -17,7 +17,7 @@ import {
   stripEnglishTitleNoise,
 } from './versions';
 // key 归一化与 scrapers/enrich.js 共用同一份实现（见该文件头注释）
-import { enrichKey } from './enrich-key.js';
+import { enrichKey, enrichListingKey, stageCompany } from './enrich-key.js';
 // 简介缓存键多剥一层书名号（见该文件注释），两侧必须用同一个
 import { synopsisKey } from './synopsis-key.js';
 import { zhGenres, dropParents } from './genre-zh';
@@ -1219,9 +1219,13 @@ export function findEnrich(list: Movie[], pool: Record<string, EnrichEntry>): En
   let firstMiss: EnrichEntry | null = null;
   let firstIdentified: EnrichEntry | null = null;
   for (const m of list) {
-    for (const n of [m.nameZh, m.nameEn]) {
-      if (!n) continue;
-      const hit = pool[enrichKey(n)];
+    const stage = stageCompany(m.nameZh) || stageCompany(m.nameEn);
+    const keys = stage
+      ? [enrichListingKey(m.nameZh, m.nameEn)]
+      : [enrichKey(m.nameZh), enrichKey(m.nameEn)];
+    for (const key of keys) {
+      if (!key) continue;
+      const hit = pool[key];
       if (!hit) continue;
       if (enrichHasRating(hit)) return hit;
       if (hit.imdb?.imdbId || hit.douban?.doubanId) firstIdentified ??= hit;

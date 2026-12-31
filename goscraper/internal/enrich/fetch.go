@@ -2,10 +2,12 @@ package enrich
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/ShinozakiYuurei/YuuMovie/goscraper/internal/douban"
+	"github.com/ShinozakiYuurei/YuuMovie/goscraper/internal/enrichkey"
 	"github.com/ShinozakiYuurei/YuuMovie/goscraper/internal/imdb"
 )
 
@@ -17,11 +19,24 @@ import (
 // Infinity Vision straight into the title, so a brand-stripped form is prepared too;
 // the 2026 reissue of 復仇者聯盟4 measured the case where the bare name was needed.
 func (r *Runner) fetchIMDb(ctx context.Context, item *planItem, doubanYear int) (*IMDb, error) {
+	if stageCompany(item) != "" {
+		item.Year = stageYear(item, item.Year)
+	}
 	queries := expandQueries(item.Queries)
-	candidates, err := r.imdb.Resolve(ctx, queries, item.Year, 0)
+	candidates, err := r.imdb.Resolve(ctx, queries, item.Year, 0, item.Cast)
 	if err != nil {
 		return nil, err
 	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	eligible := candidates[:0]
+	for _, candidate := range candidates {
+		if resolvedFitsListing(item, candidate) {
+			eligible = append(eligible, candidate)
+		}
+	}
+	candidates = dedupeResolved(eligible)
 	if len(candidates) == 0 {
 		return nil, nil
 	}
@@ -46,8 +61,9 @@ func (r *Runner) fetchIMDb(ctx context.Context, item *planItem, doubanYear int) 
 		return nil, err
 	}
 	firstHasRating := firstRating != nil && firstRating.Rating != 0
-	firstVetoed := firstHasRating && !imdb.YearGateOk(first.Candidate.Year, doubanYear, true,
-		first.Candidate.Title, imdb.YearGateOptions{VenueName: venueName(item), HKYear: item.Year})
+	firstVetoed := !titleFitsListing(item, first.Candidate.Title, first.Query) ||
+		firstHasRating && !imdb.YearGateOk(first.Candidate.Year, doubanYear, true,
+			first.Candidate.Title, imdb.YearGateOptions{VenueName: venueName(item), HKYear: item.Year})
 	if firstHasRating && !firstVetoed {
 		return shapeIMDb(first, firstRating, candidates, nil), nil
 	}
@@ -63,25 +79,165 @@ func (r *Runner) fetchIMDb(ctx context.Context, item *planItem, doubanYear int) 
 	// evidence only says it has no score. Both cases have to look further, or
 	// vetoing the first entry would end the search and score the film as nothing.
 	allow := firstVetoed || imdb.IsReissueEvidence(doubanYear, item.Year)
-	if allow {
-		for _, candidate := range candidates[1:] {
-			// The second gate: this candidate's year has to agree with Douban's
-			// original year, or it is just another old film of the same name
-			// (measured on 恨世者 and 天鵝湖).
-			if !imdb.MatchesDoubanYear(candidate.Candidate.Year, doubanYear) {
-				continue
-			}
-			rating, err := r.imdb.Ratings(ctx, candidate.Candidate.ID)
-			r.pause(ratingPauseMin, ratingPauseMax)
-			if err != nil {
-				return nil, err
-			}
-			if rating != nil && rating.Rating != 0 {
-				return shapeIMDb(candidate, rating, candidates, nil), nil
-			}
+	for _, candidate := range candidates[1:] {
+		// The second gate: this candidate's year has to agree with Douban's
+		// original year, or it is just another old film of the same name
+		// (measured on 恨世者 and 天鵝湖).
+		if !imdbFallbackAllowed(candidate, item, doubanYear, allow) {
+			continue
+		}
+		rating, err := r.imdb.Ratings(ctx, candidate.Candidate.ID)
+		r.pause(ratingPauseMin, ratingPauseMax)
+		if err != nil {
+			return nil, err
+		}
+		if rating != nil && rating.Rating != 0 {
+			return shapeIMDb(candidate, rating, candidates, nil), nil
 		}
 	}
 	return shapeIMDb(first, nil, candidates, &allow), nil
+}
+
+// stageYear reads the production season before IMDb candidate years are ranked.
+// It keeps the release year as the fallback for listings with no explicit season.
+func stageYear(item *planItem, fallback int) int {
+	for _, name := range append([]string{item.NameZh, item.NameEn}, item.Queries...) {
+		if season := enrichkey.StageSeason(name); season != "" {
+			parts := strings.SplitN(season, "-", 2)
+			last := parts[len(parts)-1]
+			var year int
+			if _, err := fmt.Sscanf(last, "%d", &year); err == nil {
+				return year
+			}
+		}
+	}
+	return fallback
+}
+
+func verifiedCastOverlap(a, b string) bool {
+	left := actorNames(a)
+	right := actorNames(b)
+	matched := 0
+	for _, actor := range left {
+		if containsString(right, actor) {
+			matched++
+		}
+	}
+	return matched >= 2
+}
+
+func dedupeResolved(candidates []imdb.Resolved) []imdb.Resolved {
+	seen := make(map[string]bool, len(candidates))
+	out := candidates[:0]
+	for _, candidate := range candidates {
+		if seen[candidate.Candidate.ID] {
+			continue
+		}
+		seen[candidate.Candidate.ID] = true
+		out = append(out, candidate)
+	}
+	return out
+}
+
+// imdbFallbackAllowed permits a scored duplicate of the current release while
+// keeping older namesakes behind the reissue and Douban-year gates. Stage and
+// dance listings get an additional guard so a bare old Swan Lake or Romeo and
+// Juliet entry cannot replace a current Royal Ballet recording.
+func imdbFallbackAllowed(candidate imdb.Resolved, item *planItem, doubanYear int, reissueEvidence bool) bool {
+	if !titleFitsListing(item, candidate.Candidate.Title, candidate.Query) {
+		return false
+	}
+	if !resolvedFitsListing(item, candidate) {
+		return false
+	}
+	if nearYear(candidate.Candidate.Year, item.Year) {
+		return doubanYear == 0 || imdb.YearGateOk(candidate.Candidate.Year, doubanYear, true, candidate.Candidate.Title,
+			imdb.YearGateOptions{VenueName: venueName(item), HKYear: item.Year})
+	}
+	return reissueEvidence && imdb.MatchesDoubanYear(candidate.Candidate.Year, doubanYear)
+}
+
+func resolvedFitsListing(item *planItem, candidate imdb.Resolved) bool {
+	return titleFitsListing(item, candidate.Candidate.Title, candidate.Query) &&
+		candidateFitsListing(item, candidate.Candidate.Title, candidate.Candidate.Year, candidate.Candidate.Cast)
+}
+
+func titleFitsListing(item *planItem, title, query string) bool {
+	if query != "" && imdb.TitleScore(imdb.Norm(title), imdb.Norm(query)) >= 76 {
+		return true
+	}
+	for _, candidateQuery := range expandQueries(item.Queries) {
+		if imdb.TitleScore(imdb.Norm(title), imdb.Norm(candidateQuery)) >= 76 {
+			return true
+		}
+	}
+	return false
+}
+
+func stageCompany(item *planItem) string {
+	for _, name := range append([]string{item.NameEn, item.NameZh}, item.Queries...) {
+		if company := enrichkey.StageCompany(name); company != "" {
+			return company
+		}
+	}
+	return ""
+}
+
+func candidateFitsListing(item *planItem, title string, year int, cast string) bool {
+	company := stageCompany(item)
+	candidateCompany := enrichkey.StageCompany(title)
+	if candidateCompany != "" && candidateCompany != company {
+		return false
+	}
+	if company == "" {
+		return true
+	}
+	if candidateCompany == company {
+		return nearYear(year, item.Year) || verifiedCastOverlap(item.Cast, cast)
+	}
+	// IMDb often omits the company marker on current NT Live entries, so a
+	// cast match can identify a current recording. Old bare titles need the
+	// same actor evidence before crossing companies or recording years.
+	return nearYear(year, item.Year) || verifiedCastOverlap(item.Cast, cast)
+}
+
+func castMatches(listingCast, candidateCast string) bool {
+	if strings.TrimSpace(listingCast) == "" || strings.TrimSpace(candidateCast) == "" {
+		return false
+	}
+	for _, listingActor := range actorNames(listingCast) {
+		for _, candidateActor := range actorNames(candidateCast) {
+			if listingActor == candidateActor {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func actorNames(cast string) []string {
+	parts := strings.FieldsFunc(cast, func(r rune) bool { return r == ',' || r == ';' || r == '、' })
+	var out []string
+	for _, part := range parts {
+		name := strings.TrimSpace(bracketRe.ReplaceAllString(part, ""))
+		name = strings.ToLower(nonActorCharRe.ReplaceAllString(name, ""))
+		if len([]rune(name)) >= 4 && !containsString(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+var nonActorCharRe = regexp.MustCompile(`[^\pL\pN]`)
+
+func nearYear(candidateYear, targetYear int) bool {
+	if candidateYear == 0 || targetYear == 0 {
+		return false
+	}
+	if candidateYear > targetYear {
+		return candidateYear-targetYear <= 1
+	}
+	return targetYear-candidateYear <= 1
 }
 
 // shapeIMDb builds the record for the preferred and fallback cases alike.
@@ -90,6 +246,7 @@ func shapeIMDb(pick imdb.Resolved, rating *imdb.Rating, candidates []imdb.Resolv
 		ID:          pick.Candidate.ID,
 		URL:         imdb.URL(pick.Candidate.ID),
 		Year:        pick.Candidate.Year,
+		Cast:        pick.Candidate.Cast,
 		QueriedWith: pick.Query,
 		RelaxedYear: pick.RelaxedYear,
 	}
@@ -119,7 +276,10 @@ func shapeIMDb(pick imdb.Resolved, rating *imdb.Rating, candidates []imdb.Resolv
 }
 
 // fetchIMDbByID reads a score for a known entry.
-func (r *Runner) fetchImdbByID(ctx context.Context, imdbID string, previous *IMDb) (IMDb, error) {
+func (r *Runner) fetchImdbByID(ctx context.Context, imdbID string, previous *IMDb, item *planItem, doubanYear int) (IMDb, error) {
+	if item != nil && previous != nil && !cachedCandidateFitsListing(item, previous) {
+		return IMDb{}, fmt.Errorf("cached IMDb entry no longer fits the current listing")
+	}
 	rating, err := r.imdb.Ratings(ctx, imdbID)
 	r.pause(250, 600)
 	if err != nil {
@@ -129,17 +289,41 @@ func (r *Runner) fetchImdbByID(ctx context.Context, imdbID string, previous *IMD
 	if previous != nil {
 		out.Title = previous.Title
 		out.Year = previous.Year
+		out.Cast = previous.Cast
 		if previous.QueriedWith != "" {
 			out.QueriedWith = previous.QueriedWith
 		}
 	}
 	if rating != nil {
+		if item != nil && (!imdb.YearGateOk(out.Year, doubanYear, true, deref(out.Title), imdb.YearGateOptions{VenueName: venueName(item), HKYear: item.Year}) ||
+			stageCompany(item) != "" && !cachedCandidateFitsListing(item, &out)) {
+			return out, nil
+		}
 		value := rating.Rating
 		out.Rating = &value
 		votes := rating.Votes
 		out.Votes = &votes
 	}
 	return out, nil
+}
+
+func cachedCandidateFitsListing(item *planItem, previous *IMDb) bool {
+	company := stageCompany(item)
+	if company != "" && enrichkey.StageCompany(deref(previous.Title)) != company {
+		return false
+	}
+	if !candidateFitsListing(item, deref(previous.Title), previous.Year, previous.Cast) {
+		return false
+	}
+	if company != "" {
+		return true
+	}
+	for _, query := range expandQueries(item.Queries) {
+		if imdb.TitleScore(imdb.Norm(deref(previous.Title)), imdb.Norm(query)) >= 76 {
+			return true
+		}
+	}
+	return false
 }
 
 // expandQueries builds the search terms, keeping their order and dropping

@@ -64,6 +64,75 @@ func Key(name string) string {
 	return strings.TrimSpace(s)
 }
 
+// StageCompany identifies a production company written in a title or its
+// venue-added subtitle. These tags partition scores between separate stage
+// recordings of the same work without changing ordinary-film cache keys.
+func StageCompany(title string) string {
+	title = strings.ToLower(title)
+	switch {
+	case strings.Contains(title, "national theatre live"), strings.Contains(title, "nt live"), strings.Contains(title, "英国国家剧院现场"):
+		return "nt-live"
+	case strings.Contains(title, "paris opera ballet"), strings.Contains(title, "opera national de paris"), strings.Contains(title, "巴黎歌剧院芭蕾"):
+		return "paris-opera-ballet"
+	case strings.Contains(title, "royal ballet"), strings.Contains(title, "rb&o live"), strings.Contains(title, "royal ballet & opera"), strings.Contains(title, "英国皇家芭蕾"), strings.Contains(title, "皇家芭蕾舞团"):
+		return "royal-ballet"
+	case strings.Contains(title, "english national ballet"), strings.Contains(title, "英国国家芭蕾舞团"), strings.Contains(title, "英格兰国家芭蕾舞团"):
+		return "english-national-ballet"
+	case strings.Contains(title, "royal danish ballet"), strings.Contains(title, "丹麦皇家芭蕾"):
+		return "royal-danish-ballet"
+	case strings.Contains(title, "bolshoi ballet"), strings.Contains(title, "bolshoi theatre ballet"), strings.Contains(title, "莫斯科大剧院芭蕾"):
+		return "bolshoi-ballet"
+	case metCompanyRe.MatchString(title), strings.Contains(title, "met opera"), strings.Contains(title, "metropolitan opera"), strings.Contains(title, "大都会歌剧院"):
+		return "met"
+	default:
+		return ""
+	}
+}
+
+var metCompanyRe = regexp.MustCompile(`(?i)(^|[^a-z0-9])the\s+met([^a-z0-9]|$)`)
+var stageSeasonRe = regexp.MustCompile(`((?:19|20)[0-9]{2})(?:\s*[-–—]\s*((?:(?:19|20)[0-9]{2}|[0-9]{2})))?`)
+
+// StageSeason returns an explicit year or season range from a stage listing,
+// formatted consistently as YYYY or YYYY-YY / YYYY-YYYY.
+func StageSeason(title string) string {
+	match := stageSeasonRe.FindStringSubmatch(title)
+	if match == nil {
+		return ""
+	}
+	if match[2] == "" {
+		return match[1]
+	}
+	if len(match[2]) == 2 && len(match[1]) == 4 {
+		return match[1] + "-" + match[1][:2] + match[2]
+	}
+	return match[1] + "-" + match[2]
+}
+
+// ListingKey uses the same conservative base key as Key, then adds an
+// independent stage-company tag when one is present. Ordinary keys keep
+// their historical values, so existing caches remain compatible.
+func ListingKey(nameZh, nameEn string) string {
+	base := Key(nameZh)
+	if base == "" {
+		base = Key(nameEn)
+	}
+	company := StageCompany(nameZh)
+	if company == "" {
+		company = StageCompany(nameEn)
+	}
+	if company == "" || base == "" {
+		return base
+	}
+	season := StageSeason(nameZh)
+	if season == "" {
+		season = StageSeason(nameEn)
+	}
+	if season == "" {
+		return base + " {stage:" + company + "}"
+	}
+	return base + " {stage:" + company + ":" + season + "}"
+}
+
 // bracketRe matches a bracketed run of any kind.
 var bracketRe = regexp.MustCompile(`[（(〔[【{「『＜<][^（()）)〕\][\]}」』＞>]*[）)〕\]】}」』＞>]`)
 

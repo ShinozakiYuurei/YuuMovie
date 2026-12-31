@@ -18,7 +18,7 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { enrichKey } from '../lib/enrich-key.js';
+import { enrichKey, enrichListingKey, stageCompany } from '../lib/enrich-key.js';
 import { enrichHasRating, findEnrich, getMovieById, getMovieGroups } from '../lib/data.ts';
 import type { EnrichEntry, Movie } from '../lib/types.ts';
 
@@ -103,6 +103,18 @@ const pickedNone = findEnrich(
   nonePool,
 );
 assert.ok(pickedNone && !enrichHasRating(pickedNone), '全组没分时保留首条记录，不返 null');
+
+const royalSwan = '天鵝湖 (The Royal Ballet 2026 – 2027)';
+const parisSwan = '天鵝湖 (Paris Opera Ballet 2026 – 2027)';
+const royalKey = enrichListingKey(royalSwan, royalSwan);
+const parisKey = enrichListingKey(parisSwan, parisSwan);
+const royalSwanPool: Record<string, EnrichEntry> = {
+  [royalKey]: { key: royalKey, imdb: { imdbId: 'tt35397083', imdbTitle: 'The Royal Ballet: Swan Lake', imdbYear: 2024, rating: null }, douban: { doubanId: '1421850', doubanTitle: '天鹅湖', doubanYear: 1998, rating: 9.3, ratingState: 'rated' } },
+  [parisKey]: { key: parisKey, douban: { doubanId: '1421850', doubanTitle: '天鹅湖', doubanYear: 1998, rating: 9.3, ratingState: 'rated' } },
+};
+assert.equal(findEnrich([fakeMovie(royalSwan, royalSwan)], royalSwanPool)?.key, royalKey);
+assert.equal(findEnrich([fakeMovie(parisSwan, parisSwan)], royalSwanPool)?.key, parisKey);
+assert.notEqual(royalKey, parisKey, 'different ballet companies and seasons need isolated scores');
 console.log('✓ findEnrich 回退规则单元例通过');
 
 // ---------- 1b. 没分但有 ID 的记录优先于纯 notFound（2026-10-08） ----------
@@ -170,9 +182,13 @@ for (const g of getMovieGroups()) {
   }
   const hits: EnrichEntry[] = [];
   for (const m of members.values()) {
-    for (const n of [m.nameZh, m.nameEn]) {
-      if (!n) continue;
-      const hit = enrich[enrichKey(n)];
+    const stage = stageCompany(m.nameZh) || stageCompany(m.nameEn);
+    const keys = stage
+      ? [enrichListingKey(m.nameZh, m.nameEn)]
+      : [enrichKey(m.nameZh), enrichKey(m.nameEn)];
+    for (const key of keys) {
+      if (!key) continue;
+      const hit = enrich[key];
       if (hit && !hits.includes(hit)) hits.push(hit);
     }
   }

@@ -95,12 +95,12 @@ func (r *Runner) processOne(
 	//
 	// It has to sit BEFORE retryDeferred and forceSearch, because both read the
 	// cleared state.
-	if row.IMDb != nil && row.IMDb.ID != "" && !row.IMDb.NotFound && row.IMDb.Rating != nil &&
-		!imdb.YearGateOk(row.IMDb.Year, doubanYear, true, deref(row.IMDb.Title), imdb.YearGateOptions{
+	if row.IMDb != nil && row.IMDb.ID != "" && !row.IMDb.NotFound &&
+		((row.IMDb.Rating != nil && !imdb.YearGateOk(row.IMDb.Year, doubanYear, true, deref(row.IMDb.Title), imdb.YearGateOptions{
 			VenueName: venueName(item),
 			HKYear:    item.Year,
-		}) {
-		r.store.log("  imdb %s: %s 《%s》%d fails the year gate (douban %d), dropping the id and searching again",
+		})) || !cachedCandidateFitsListing(item, row.IMDb)) {
+		r.store.log("  imdb %s: %s 《%s》%d fails title or stage identity checks (douban %d), dropping the id and searching again",
 			name, row.IMDb.ID, deref(row.IMDb.Title), row.IMDb.Year, doubanYear)
 		row.IMDb = nil
 	}

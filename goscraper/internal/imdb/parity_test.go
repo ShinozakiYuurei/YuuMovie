@@ -119,6 +119,17 @@ func TestRankRejectsWrongYear(t *testing.T) {
 	}
 }
 
+func TestRankAllowsVerifiedLongRepertoryReissue(t *testing.T) {
+	listingCast := "Buster Keaton, Kathryn McGuire, Joe Keaton, Ward Crane"
+	candidate := Candidate{ID: "tt0014341", Title: "Sherlock Jr.", Year: 1924, QID: "movie", Cast: "Buster Keaton, Kathryn McGuire, Joe Keaton"}
+	if ranked := Rank([]Candidate{candidate}, "Sherlock Jr.", 2027, RankOptions{Reissue: true, ListingCast: listingCast}); len(ranked) != 1 {
+		t.Fatalf("verified 1924 repertory candidate was dropped: %+v", ranked)
+	}
+	if ranked := Rank([]Candidate{candidate}, "Sherlock Jr.", 2027, RankOptions{Reissue: true}); len(ranked) != 0 {
+		t.Fatalf("long candidate without cast evidence survived: %+v", ranked)
+	}
+}
+
 // TestScoreRejectsNonFilms covers the suggestion endpoint's other result types.
 func TestScoreRejectsNonFilms(t *testing.T) {
 	ranked := Rank([]Candidate{
