@@ -24,6 +24,20 @@ func TestSelectDoubanCatchup(t *testing.T) {
 	}
 }
 
+func TestSelectDoubanCatchupDeduplicatesIDs(t *testing.T) {
+	cutoff := time.Now()
+	cache := &Cache{Entries: map[string]*Entry{
+		"base": {Douban: &Douban{ID: "123", At: cutoff.Add(-time.Hour)}},
+		"alias": {Douban: &Douban{ID: "123", At: cutoff.Add(-time.Hour)}},
+		"other": {Douban: &Douban{ID: "124", At: cutoff.Add(-time.Hour)}},
+	}}
+	todo := []*planItem{{Key: "base"}, {Key: "alias"}, {Key: "other"}}
+	selected := (&Runner{}).selectWork(todo, cache, nil, cutoff, Options{DoubanOnly: true, DoubanSince: cutoff})
+	if len(selected) != 2 {
+		t.Fatalf("selected %d alias rows, want two distinct IDs", len(selected))
+	}
+}
+
 func TestDoubanByIDReusesVerifiedSubjectAndDefersBlockedRequest(t *testing.T) {
 	r := &Runner{store: &store{}}
 	result := &Result{}

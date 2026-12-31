@@ -166,6 +166,10 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 		_ = row
 	}
 
+	if opt.DoubanSince.IsZero() && !opt.NoDouban && byID.blocked && result.DoubanDeferred > 0 {
+		return result, fmt.Errorf("Douban by-ID refresh stopped after %d verified IDs and %d deferred IDs: the provider is limiting this run; rerun the bounded Douban catch-up after the cooldown", result.DoubanChecked, result.DoubanDeferred)
+	}
+
 	r.store.log("done: %d films (IMDb new %d, reused %d; douban new %d) in %s",
 		result.Processed, result.IMDBHits, result.Reused, result.DoubanHits,
 		time.Since(start).Round(time.Second))
@@ -176,9 +180,11 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 func (r *Runner) selectWork(todo []*planItem, cache *Cache, manual map[string]map[string]any, now time.Time, opt Options) []*planItem {
 	if opt.DoubanOnly && !opt.DoubanSince.IsZero() {
 		var out []*planItem
+		seen := map[string]bool{}
 		for _, item := range todo {
 			if row := cache.Entries[item.Key]; row != nil && row.Douban != nil && row.Douban.ID != "" &&
-				!row.Douban.NotFound && row.Douban.At.Before(opt.DoubanSince) {
+				!row.Douban.NotFound && row.Douban.At.Before(opt.DoubanSince) && !seen[row.Douban.ID] {
+				seen[row.Douban.ID] = true
 				out = append(out, item)
 			}
 		}
