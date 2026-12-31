@@ -90,8 +90,9 @@ func (r *Runner) processOne(
 	// showed IMDb "Following" (2024, a different film, 17 years out) while Douban
 	// was already correct.
 	//
-	// The check is the same as the search side: scored, too far from Douban's
-	// year, and not a stage capture.
+	// The cached ID is rechecked for stage-company identity. Ordinary translated
+	// titles use the independent Douban year gate below and remain unchanged when
+	// there is no conflicting source year.
 	//
 	// It has to sit BEFORE retryDeferred and forceSearch, because both read the
 	// cleared state.
@@ -99,7 +100,7 @@ func (r *Runner) processOne(
 		((row.IMDb.Rating != nil && !imdb.YearGateOk(row.IMDb.Year, doubanYear, true, deref(row.IMDb.Title), imdb.YearGateOptions{
 			VenueName: venueName(item),
 			HKYear:    item.Year,
-		})) || !cachedCandidateFitsListing(item, row.IMDb)) {
+		})) || stageCompany(item) != "" && !cachedCandidateFitsListing(item, row.IMDb)) {
 		r.store.log("  imdb %s: %s 《%s》%d fails title or stage identity checks (douban %d), dropping the id and searching again",
 			name, row.IMDb.ID, deref(row.IMDb.Title), row.IMDb.Year, doubanYear)
 		row.IMDb = nil

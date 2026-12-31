@@ -309,21 +309,21 @@ func (r *Runner) fetchImdbByID(ctx context.Context, imdbID string, previous *IMD
 
 func cachedCandidateFitsListing(item *planItem, previous *IMDb) bool {
 	company := stageCompany(item)
+	if company == "" {
+		// Existing ordinary-film IDs were resolved by the title matcher when
+		// their cache row was created. Translated Chinese titles cannot be
+		// compared to their English IMDb titles here, so don't invalidate valid
+		// historical IDs using a title-only second guess. Cross-source year
+		// checks still reject known same-name mismatches where Douban is present.
+		return true
+	}
 	if company != "" && enrichkey.StageCompany(deref(previous.Title)) != company {
 		return false
 	}
 	if !candidateFitsListing(item, deref(previous.Title), previous.Year, previous.Cast) {
 		return false
 	}
-	if company != "" {
-		return true
-	}
-	for _, query := range expandQueries(item.Queries) {
-		if imdb.TitleScore(imdb.Norm(deref(previous.Title)), imdb.Norm(query)) >= 76 {
-			return true
-		}
-	}
-	return false
+	return true
 }
 
 // expandQueries builds the search terms, keeping their order and dropping
