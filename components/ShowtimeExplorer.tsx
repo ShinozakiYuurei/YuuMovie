@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDate, formatDateShort, relativeDay, weekdayShort } from '@/lib/format';
 import { seatLevel, SEAT_STYLE, SEAT_NONE_STYLE } from '@/lib/seat';
 import { dayFacets } from '@/lib/showtime-facets';
@@ -8,6 +8,8 @@ import { fromCompact } from '@/lib/compact';
 import { isLiveShow } from '@/lib/live';
 import { estimatedTotal } from '@/lib/showtime-options';
 import { FeeLine } from './FeeLine';
+import { observeSeat, warmSeat } from '@/lib/seat-cache';
+import { planPath } from '@/lib/seat-plan';
 import { SeatPlan } from './SeatPlan';
 import type { CompactRows } from '@/lib/compact';
 import type { Facets, ShowRow } from '@/lib/data';
@@ -119,7 +121,7 @@ function hasCoord(id: string): boolean {
  *   原先固定 104px 在手机上会剩一段死白（3 张占 328px，容器 329px，
  *   第 4 张放不下就换行，行尾留空）—— 这正是用户说的「很别扭」。
  */
-function ShowtimeCard({
+const ShowtimeCard = memo(function ShowtimeCard({
   row,
   selected,
   onSelect,
@@ -132,6 +134,12 @@ function ShowtimeCard({
   const st = lv ? SEAT_STYLE[lv] : null;
   const pct = row.remainRate == null ? null : Math.round(row.remainRate * 100);
   const soldout = lv === 'soldout';
+
+  const path = soldout ? null : planPath(row);
+  const card = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (path && card.current) return observeSeat(card.current, path);
+  }, [path]);
 
   // 仅供屏幕阅读器：完整场次信息（不产生悬停弹窗）
   const label = [
@@ -150,6 +158,10 @@ function ShowtimeCard({
   return (
     <button
       type="button"
+      ref={card}
+      onPointerEnter={e => { if (e.pointerType === 'mouse') warmSeat(path); }}
+      onPointerDown={() => warmSeat(path)}
+      onFocus={() => warmSeat(path)}
       disabled={soldout}
       aria-pressed={selected}
       aria-label={label}
@@ -176,7 +188,7 @@ function ShowtimeCard({
       </span>
     </button>
   );
-}
+});
 
 export function ShowtimeExplorer({
   compact,
@@ -392,10 +404,10 @@ export function ShowtimeExplorer({
     observer.observe(bar);
     return () => observer.disconnect();
   }, [selectedRow?.id]);
-  const toggleSelect = (id: string) => {
-    scrollToSelection.current = id !== selectedId;
+  const toggleSelect = useCallback((id: string) => {
+    scrollToSelection.current = true;
     setSelectedId((prev) => (prev === id ? null : id));
-  };
+  }, []);
 
   /** 選中場次因切換日期／篩選而不可見時，立即清除選擇（persist effect 會同步清空紀錄） */
   useEffect(() => {

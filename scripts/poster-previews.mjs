@@ -20,11 +20,11 @@ for (const name of names) {
   const variants = [];
   if (name.endsWith('-800.webp')) {
     const { width } = await sharp(file).metadata().catch(() => ({}));
-    for (const size of [400, 600]) {
+    for (const size of [224, 320, 400, 600]) {
       if (!width || width <= size) continue;
       const target = path.join(posters, name.replace('.webp', '-card' + size + '.webp'));
       if (!fs.statSync(target, { throwIfNoEntry: false })?.size) {
-        const bytes = await sharp(file).resize(size).webp({ quality: 82 }).toBuffer();
+        const bytes = await sharp(file).resize(size).webp({ quality: size < 400 ? 78 : 82 }).toBuffer();
         fs.writeFileSync(target, bytes);
       }
       variants.push(size);

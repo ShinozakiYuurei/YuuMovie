@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -120,8 +122,9 @@ func load(ctx context.Context, source, cinema, show string) (plan, error) {
 }
 
 type entry struct {
-	expires time.Time
-	data    []byte
+	at, expires time.Time
+	hits        int
+	data        []byte
 }
 
 var mu sync.Mutex
@@ -131,9 +134,7 @@ var refresh time.Time
 var cache = map[string]entry{}
 var slots = make(chan struct{}, 6)
 
-func lookup(path string) ([]byte, bool) {
-	mu.Lock()
-	defer mu.Unlock()
+func scheduled(path string) bool {
 	now := time.Now()
 	if now.After(refresh) {
 		refresh = now.Add(30 * time.Second)
@@ -152,49 +153,147 @@ func lookup(path string) ([]byte, bool) {
 			}
 		}
 		for k, v := range cache {
-			if !now.Before(v.expires) {
+			if now.Sub(v.at) >= time.Minute || !sessions[k].After(now) {
 				delete(cache, k)
 			}
 		}
 	}
-	if !sessions[path].After(now) {
-		return nil, false
-	}
-	if v := cache[path]; now.Before(v.expires) {
-		return v.data, true
-	}
-	return nil, true
+	return sessions[path].After(now)
 }
-func serve(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Path
-	data, ok := lookup(path)
-	if !ok {
-		http.NotFound(w, r)
-		return
+
+type flight struct {
+	done   chan struct{}
+	result entry
+}
+
+var flights = map[string]*flight{}
+var fetchPlan = func(ctx context.Context, source, cinema, show string) []byte {
+	if source == "mcl" {
+		req, err := http.NewRequestWithContext(ctx, "GET", "https://info.mclcinema.com/PreviewSeatPlan/SeatPlan?cinemaCode="+cinema+"&filmSessionId="+show+"&language=zh-TW", nil)
+		if err != nil {
+			return nil
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		if err != nil || resp.StatusCode != 200 || !bytes.Contains(body, []byte("seatplan")) || len(body) >= 2<<20 {
+			return nil
+		}
+		return body
 	}
-	if data == nil {
+	p, err := load(ctx, source, cinema, show)
+	if err != nil || len(p.Areas) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(p)
+	return b
+}
+
+// Call with mu held. All waiters share one bounded upstream operation.
+func begin(path, source, cinema, show string) *flight {
+	if f := flights[path]; f != nil {
+		return f
+	}
+	if len(flights) >= 48 {
+		return nil
+	}
+	f := &flight{done: make(chan struct{})}
+	flights[path] = f
+	go func() {
+		defer func() { mu.Lock(); delete(flights, path); close(f.done); mu.Unlock() }()
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
 		select {
 		case slots <- struct{}{}:
 			defer func() { <-slots }()
-		default:
+		case <-ctx.Done():
+			return
+		}
+		data := fetchPlan(ctx, source, cinema, show)
+		if len(data) == 0 {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		now := time.Now()
+		start := sessions[path]
+		if !start.After(now) {
+			return
+		}
+		ttl := 45 * time.Second
+		if start.Sub(now) < 30*time.Minute {
+			ttl = 15 * time.Second
+		}
+		if len(cache) >= 128 {
+			var oldest string
+			for k, v := range cache {
+				if oldest == "" || v.at.Before(cache[oldest].at) {
+					oldest = k
+				}
+			}
+			delete(cache, oldest)
+		}
+		f.result = entry{at: now, expires: now.Add(ttl), data: data}
+		cache[path] = f.result
+	}()
+	return f
+}
+func serve(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	source, cinema, show := r.PathValue("source"), r.PathValue("cinema"), r.PathValue("show")
+	mu.Lock()
+	if !scheduled(path) {
+		mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	v := cache[path]
+	now := time.Now()
+	status := "HIT"
+	if now.Before(v.expires) {
+		v.hits++
+		cache[path] = v
+		if v.hits >= 2 && v.expires.Sub(now) < 6*time.Second && len(flights) < 3 {
+			begin(path, source, cinema, show)
+		}
+		mu.Unlock()
+	} else {
+		status = "MISS"
+		if flights[path] != nil {
+			status = "JOIN"
+		}
+		f := begin(path, source, cinema, show)
+		mu.Unlock()
+		if f == nil {
 			http.Error(w, "busy", 503)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-		defer cancel()
-		p, err := load(ctx, r.PathValue("source"), r.PathValue("cinema"), r.PathValue("show"))
-		if err != nil || len(p.Areas) == 0 {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-f.done:
+			v = f.result
+		}
+		if v.data == nil {
 			http.Error(w, "unavailable", 502)
 			return
 		}
-		data, _ = json.Marshal(p)
-		mu.Lock()
-		cache[path] = entry{time.Now().Add(45 * time.Second), data}
-		mu.Unlock()
 	}
-	w.Header().Set("Cache-Control", "public, max-age=15")
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(data)
+	h := w.Header()
+	h.Set("Cache-Control", "private, no-store")
+	h.Set("X-Seat-Cache", status)
+	h.Set("X-Seat-Age", strconv.Itoa(int(time.Since(v.at)/time.Second)))
+	h.Set("X-Seat-TTL", strconv.Itoa(int(v.expires.Sub(v.at)/time.Second)))
+	h.Set("Content-Type", "application/json")
+	if source == "mcl" {
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+	}
+	w.Write(v.data)
 }
 func main() {
 	mux := http.NewServeMux()

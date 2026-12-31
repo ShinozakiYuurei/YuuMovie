@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 type PosterProps = {
   src: string;
@@ -21,14 +21,36 @@ function PosterRequest({ src, alt, sizes, priority, preview, accent, variants, d
   const image = useRef<HTMLImageElement>(null);
   const [failed, setFailed] = useState(false);
   const [cached, setCached] = useState<string>();
-  const candidates = useMemo(() => variants?.map(width => src.replace('.webp', '-card' + width + '.webp')) ?? [], [src, variants]);
+  const [original, setOriginal] = useState(false);
+  // Serve local thumbnails through the site CDN and reuse its connection.
+  const base = src.replace(/^https:\/\/imgmove\.yuurei\.de\/posters\//, '/posters/');
+  const candidates = useMemo(() => variants?.map(width => base.replace('.webp', '-card' + width + '.webp')) ?? [], [base, variants]);
   const srcSet = candidates.length ? [
     ...candidates.map((url, i) => url + ' ' + variants![i] + 'w'), src + ' 800w',
   ].join(', ') : undefined;
 
+  useEffect(() => {
+    const img = image.current;
+    if (!img || priority || img.complete || !('IntersectionObserver' in window) ||
+        (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const observer = new IntersectionObserver(([item]) => {
+      if (item.isIntersecting) {
+        img.loading = 'eager';
+        observer.disconnect();
+      }
+    }, { rootMargin: '600px 0px' });
+    observer.observe(img);
+    return () => observer.disconnect();
+  }, [priority]);
+
+  function fallback() {
+    if (srcSet && !original) setOriginal(true);
+    else setFailed(true);
+  }
+
   useLayoutEffect(() => {
     const img = image.current;
-    if (img?.complete && !img.naturalWidth) setFailed(true);
+    if (img?.complete && !img.naturalWidth) { if (srcSet) setOriginal(true); else setFailed(true); }
     if (!detail || img?.complete) return;
     try {
       const previous = sessionStorage.getItem('hkm-poster');
@@ -36,7 +58,7 @@ function PosterRequest({ src, alt, sizes, priority, preview, accent, variants, d
         setCached(previous);
       }
     } catch { /* Storage may be disabled. */ }
-  }, [src, detail, candidates]);
+  }, [src, detail, candidates, srcSet]);
 
   return (
     <div className="absolute inset-0 overflow-hidden" style={{ backgroundColor: accent ?? 'var(--hkm-skeleton-b)' }}>
@@ -46,9 +68,9 @@ function PosterRequest({ src, alt, sizes, priority, preview, accent, variants, d
         <PosterFallback title={alt} />
       ) : (
         <img ref={image} alt={alt} className="absolute inset-0 size-full object-cover"
-          data-poster-image="" sizes={sizes} srcSet={srcSet} src={src}
+          data-poster-image="" sizes={sizes} srcSet={original ? undefined : srcSet} src={src}
           loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined}
-          decoding="async" onError={() => setFailed(true)} />
+          decoding="async" onError={fallback} />
       )}
     </div>
   );

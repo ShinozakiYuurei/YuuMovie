@@ -2,11 +2,12 @@
 
 import { useEffect, useId, useState } from 'react';
 import type { ShowRow } from '@/lib/data';
-import { parsePlan, planPath, parseSeatRows, type SeatState } from '@/lib/seat-plan';
+import { recent, requestSeat, type Snapshot } from '@/lib/seat-cache';
+import { planPath, type SeatState } from '@/lib/seat-plan';
 import styles from './SeatPlan.module.css';
 
 const labels = { free: '可選', sold: '已售', blocked: '不可選', wheelchair: '輪椅位', unknown: '狀態未提供' };
-type Plan = ReturnType<typeof parsePlan> & { house?: string };
+type Plan = Snapshot['plan'];
 
 function MapView({ plan, zoom }: { plan: Plan; zoom: boolean }) {
   const width = plan.width + 2;
@@ -50,25 +51,32 @@ function MapView({ plan, zoom }: { plan: Plan; zoom: boolean }) {
 
 export function SeatPlan({ row }: { row: ShowRow }) {
   const path = planPath(row);
-  const [result, setResult] = useState<Plan | 'error' | null>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot | 'error' | null>(() => recent(path));
+  const result = snapshot && snapshot !== 'error' ? snapshot.plan : snapshot;
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState(true);
   const [zoom, setZoom] = useState(false);
   const id = useId();
   useEffect(() => {
     if (!path) return;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
     let active = true;
-    fetch(path, { signal: controller.signal, credentials: 'omit', redirect: 'error' })
-      .then(response => {
-        if (!response.ok) throw new Error('Seat plan unavailable');
-        return response.text();
-      })
-      .then(html => { if (active) setResult(path.startsWith('/seat-plan/mcl/') ? parsePlan(html) : parseSeatRows(html)); })
-      .catch(() => { if (active) setResult('error'); })
-      .finally(() => window.clearTimeout(timeout));
-    return () => { active = false; window.clearTimeout(timeout); controller.abort(); };
+    let timer: number;
+    function refresh() {
+      requestSeat(path!).then(item => {
+        if (!active) return;
+        setSnapshot(item);
+        timer = window.setTimeout(() => { if (!document.hidden) refresh(); }, Math.max(5000, item.refreshAt - Date.now() + 500));
+      }).catch(() => {
+        if (!active) return;
+        const previous = recent(path);
+        setSnapshot(previous ?? 'error');
+        if (previous) timer = window.setTimeout(refresh, 5000);
+      });
+    }
+    function resume() { if (!document.hidden) { window.clearTimeout(timer); refresh(); } }
+    refresh();
+    document.addEventListener('visibilitychange', resume);
+    return () => { active = false; window.clearTimeout(timer); document.removeEventListener('visibilitychange', resume); };
   }, [path, attempt]);
 
   if (row.source === 'lux') {
@@ -81,7 +89,7 @@ export function SeatPlan({ row }: { row: ShowRow }) {
   }
   if (result === 'error') return (
     <div className={styles.note}>暫未能載入座位圖，請以院線為準
-      <button type="button" onClick={() => { setResult(null); setAttempt(a => a + 1); }}>重試</button>
+      <button type="button" onClick={() => { setSnapshot(null); setAttempt(a => a + 1); }}>重試</button>
     </div>
   );
   const layoutOnly = result && result.counts.unknown > 0 && !result.counts.free && !result.counts.sold;
@@ -100,7 +108,7 @@ export function SeatPlan({ row }: { row: ShowRow }) {
       </div>}
       <div id={id} hidden={!open}>
         {result ? <MapView plan={result} zoom={zoom} /> : <div className={styles.loading}>正在載入座位圖…</div>}
-        <p className={styles.caption}>{layoutOnly ? '僅顯示座位分佈，已售及可選座位請於院線購票頁查閱。' :
+        <p className={styles.caption}>{snapshot && <>擷取於 {new Date(snapshot.at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Hong_Kong' })} · </>}{layoutOnly ? '僅顯示座位分佈，已售及可選座位請於院線購票頁查閱。' :
             row.source === 'goldenscene' ? '座位資料來自 HK Movie，或有約 15 分鐘延遲，請以院線為準。' :
             (result?.simplified ? '按座號排列，通道以院線為準。' : '') + '座位狀態或有延遲，請於院線購票頁選座。'}</p>
       </div>
