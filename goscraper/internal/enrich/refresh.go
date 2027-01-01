@@ -290,13 +290,23 @@ func (r *Runner) refreshIMDb(
 	case manualIMDbID != "" && !opt.DoubanOnly:
 		// A hand-written id is taken as given: title matching sometimes lands on
 		// an unrelated short or television film, and data/enrich-manual.json is
-		// where a human overrides it.
+		// where a human overrides it. The read-back also refreshes the Douban
+		// miss memory, because the fallback keys on this year.
 		refreshed, err := r.fetchImdbByID(ctx, manualIMDbID, row.IMDb, nil, doubanYear)
 		if err != nil {
 			return err
 		}
-		sameID := row.IMDb != nil && row.IMDb.ID == manualIMDbID
-		row.IMDb = mergeManual(row.IMDb, refreshed, sameID)
+		// Always rebuild from the read-back: the cached row may carry candidates
+		// and flags from an earlier, wrong pin that shares the same id.
+		staleMeta := row.IMDb == nil || row.IMDb.ID != manualIMDbID ||
+			row.IMDb.NotFound || row.IMDb.QueriedWith != "manual"
+		row.IMDb = mergeManual(row.IMDb, refreshed, false)
+		// Douban runs before IMDb, so a miss recorded under the stale row was
+		// searched with evidence that no longer describes the pinned film.
+		// Drop it and let the next pass search again with the pinned metadata.
+		if staleMeta && row.Douban != nil && row.Douban.NotFound {
+			row.Douban = nil
+		}
 		if row.IMDb.Rating != nil {
 			result.IMDBHits++
 		}
