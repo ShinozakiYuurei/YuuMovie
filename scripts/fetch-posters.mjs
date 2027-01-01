@@ -48,6 +48,7 @@
  *   node scripts/fetch-posters.mjs --force      # 忽略缓存全量重下
  *   node scripts/fetch-posters.mjs --dry-run    # 只列清单不发请求
  */
+import { posterSource } from '../lib/poster-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -184,9 +185,9 @@ function collectPosterUrls() {
   const sources = JSON.parse(fs.readFileSync(path.join(ROOT, 'lib/poster-sources.json'), 'utf8'));
   const urls = new Set();
   for (const m of raw) {
-    const source = sources[m?.id];
-    if (source && !m.poster && m.nameZh?.startsWith(source.title)) urls.add(source.url);
-    if (m && typeof m.poster === 'string' && /^https?:\/\//.test(m.poster)) urls.add(m.poster);
+    if (!m) continue;
+    const url = posterSource(m, sources[m.id]);
+    if (url && /^https?:\/\//.test(url)) urls.add(url);
   }
   return [...urls];
 }

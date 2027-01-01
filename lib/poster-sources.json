@@ -30,5 +30,24 @@
   "mcl-15064": {
     "title": "單車竊賊",
     "url": "https://www.mclcinema.com/Images/Movies/V-15064.jpg"
+  },
+  "cineart-1108": {
+    "title": "三國第一部：爭洛陽",
+    "url": "https://m.media-amazon.com/images/M/MV5BZDNlODFhYWUtODc1My00Nzc3LTk4NzYtNzUxOGQ4OWM5ZDQ1XkEyXkFqcGc@._V1_.jpg"
+  },
+  "mcl-15135": {
+    "title": "哈姆尼特 (HKAF2027)",
+    "url": "https://m.media-amazon.com/images/M/MV5BMDQ5ZmY0OWYtOTYzZi00Mzg5LWE3N2EtMjYwZTAzZmJhYjkyXkEyXkFqcGc@._V1_.jpg",
+    "replaces": "https://www.mclcinema.com/Images/Movies/V-15135.jpg"
+  },
+  "mcl-15136": {
+    "title": "羽佳 (HKAF2027)",
+    "url": "https://image.tmdb.org/t/p/original/z3LR5yDYh5IRzVGJwd53d9hdVFJ.jpg",
+    "replaces": "https://www.mclcinema.com/Images/Movies/V-15136.jpg"
+  },
+  "goldenscene-0c6a6f16-01e2-4d36-84ad-1cd26b4a90cd": {
+    "title": "泡泡糖女孩",
+    "url": "https://m.media-amazon.com/images/M/MV5BZTFjNzA1NjQtMTJkNy00MGM1LTlhMTAtMDc5ZTM1NTcwYjZiXkEyXkFqcGc@._V1_.jpg",
+    "replaces": "https://tixis-storage.movie6.com/poster/59213842-1338-4867-a409-9df713f01729_1795565012.jpg"
   }
 }
