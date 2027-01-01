@@ -419,7 +419,7 @@ export NEXT_PUBLIC_SITE_URL="${SITE_URL}"
 #   未设置时为空 → lib/data.ts 回退到同源 /posters/*.webp，行为与之前完全一致。
 export NEXT_PUBLIC_POSTER_ORIGIN="${POSTER_ORIGIN:-}"
 _css_sha=""
-for _f in app/globals.css postcss.config.mjs tailwind.config.mjs next.config.ts; do
+for _f in app/globals.css app/fonts/noto-sans-hk.css postcss.config.mjs tailwind.config.mjs next.config.ts; do
   [ -f "${APP_DIR}/${_f}" ] && _css_sha+="$(sha256sum "${APP_DIR}/${_f}" | cut -d' ' -f1)"
 done
 _css_sha=$(printf '%s' "${_css_sha}" | sha256sum | cut -d' ' -f1)
