@@ -211,17 +211,32 @@ func (r *Runner) refreshDoubanID(ctx context.Context, cached *Douban, name strin
 
 // imdbOriginalYear returns a verified IMDb year for a reissue. It does not use
 // a current-year entry, which could itself be a same-name false match.
+func candidatesHoldYear(m *IMDb) bool {
+	for _, candidate := range m.Candidates {
+		if strings.HasPrefix(candidate, m.ID+":") {
+			parts := strings.Split(candidate, ":")
+			if len(parts) == 3 && parts[1] != "?" {
+				if year, err := strconv.Atoi(parts[1]); err == nil {
+					return year == m.Year
+				}
+			}
+			return false
+		}
+	}
+	return false
+}
+
 func imdbOriginalYear(row *Entry, item *planItem) int {
 	if row.IMDb == nil || row.IMDb.NotFound || row.IMDb.ID == "" || row.IMDb.Year == 0 {
 		return 0
 	}
-	if row.IMDb.QueriedWith != "manual" && item.Year != 0 && imdbYearDistance(row.IMDb.Year, item.Year) <= 1 {
+	if item.Year != 0 && imdbYearDistance(row.IMDb.Year, item.Year) <= 1 {
 		return 0
 	}
 	if row.IMDb.Rating == nil {
 		return 0
 	}
-	if row.IMDb.QueriedWith == "manual" {
+	if row.IMDb.QueriedWith == "manual" || candidatesHoldYear(row.IMDb) {
 		// A hand-pinned id was verified by a human, so its year is independent
 		// evidence without needing the candidate cross-check below. Classics
 		// re-released decades later otherwise fall outside the reissue window.
