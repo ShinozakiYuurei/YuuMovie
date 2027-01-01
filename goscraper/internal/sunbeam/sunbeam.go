@@ -54,7 +54,10 @@ var (
 )
 
 // Scraper holds the HTTP client so tests can substitute one.
-type Scraper struct{ Client *fetch.Client }
+type Scraper struct {
+	Client       *fetch.Client
+	SeatEndpoint string
+}
 
 // New builds a Scraper with the default client.
 func New() *Scraper { return &Scraper{Client: fetch.New()} }
@@ -65,7 +68,9 @@ func (s *Scraper) Scrape(ctx context.Context) (*model.Snapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetch home: %w", err)
 	}
-	return Parse(string(body)), nil
+	snap := Parse(string(body))
+	s.fillSeatAvailability(ctx, snap.Shows)
+	return snap, nil
 }
 
 // Parse turns the page into a snapshot. It is exported so the fixture test can
