@@ -645,16 +645,14 @@ export function ShowtimeExplorer({
                 <p className="mt-0.5 text-sm font-bold leading-snug text-fg">
                   {formatDate(selectedRow.date)} {selectedRow.time} · {selectedRow.cinemaName}
                 </p>
-                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg">
                   <span>{selectedRow.versionText}</span>
                   {selectedRow.houseName && <span>· {selectedRow.houseName}</span>}
                   <span>{selectedRow.price == null ? '票價待定' : '票價 $' + selectedRow.price}</span>
                   <FeeLine amount={selectedRow.cinemaFee} note={selectedRow.cinemaFeeNote} />
                   {selectedRow.cinemaFeeIncluded && selectedRow.cinemaFee >= 0 && <span>已含於票價</span>}
-                  {selectedRow.cinemaFee === 0 && ['emperor', 'bestar'].includes(selectedRow.source) && <span>會員豁免</span>}
-                  {selectedRow.remainRate != null && <span>餘 {Math.round(selectedRow.remainRate * 100)}%</span>}
                   {total != null && (
-                    <span className="whitespace-nowrap text-fg">每張預計合計 <strong className="text-sm tabular-nums">{'$' + total}</strong></span>
+                    <span className="whitespace-nowrap">每張預計 <strong className="text-sm tabular-nums">{'$' + total}</strong></span>
                   )}
                 </p>
               </div>

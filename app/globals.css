@@ -2912,6 +2912,12 @@ input:focus-visible,
 .hkm-confirm-bar {
   animation: hkm-confirm-in 0.16s ease-out both;
 }
+.hkm-confirm-bar .hkm-fee,
+.hkm-confirm-bar .hkm-fee--unknown {
+  align-self: auto;
+  color: var(--hkm-fg);
+  line-height: inherit;
+}
 
 /* 導航共用樣式 */
 .hkm-nav-link {
