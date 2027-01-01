@@ -591,7 +591,7 @@ export function ShowtimeExplorer({
                       <FeeLine
                         amount={c.cinemaFee}
                         note={c.cinemaFeeNote}
-                        className="mb-3"
+                        className="mb-3 block"
                       />
 
                       {/*

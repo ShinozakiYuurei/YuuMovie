@@ -217,7 +217,7 @@ export default async function CinemaPage({ params }: { params: Promise<{ id: str
             )}
           </div>
           {/* 手續費獨立一行，以一般次要文字顯示，不套用玻璃或標籤樣式。 */}
-          <FeeLine amount={fee.amount} note={fee.note} className="mt-2" />
+          <FeeLine amount={fee.amount} note={fee.note} className="mt-2 block" />
           {/*
            * 地圖按鈕（改開彈層，不再外鏈 Google Maps）
            *
