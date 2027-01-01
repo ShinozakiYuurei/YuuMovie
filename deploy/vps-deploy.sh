@@ -217,7 +217,8 @@ if git grep -qE '^[[:space:]]*(export[[:space:]]+)?SITE_DIR=|find .*SITE_DIR.*-d
 fi
 
 # 从工作区检查到发布结束持有同一把锁，避免定时器在 checkout 时读到混合版本。
-export LOCK_FILE="${LOCK_FILE:-/tmp/hk-movie-rebuild.lock}"
+mkdir -p "$SITE_ROOT"
+export LOCK_FILE="${LOCK_FILE:-${SITE_ROOT}/.rebuild.lock}"
 exec 9>"$LOCK_FILE"
 flock -w "${LOCK_WAIT_SEC:-60}" 9 || { echo '部署未取得重建锁' >&2; exit 75; }
 

@@ -53,7 +53,7 @@ command -v docker >/dev/null 2>&1 || die "需要 docker"
 [ -d "${WEB_DIR}" ] || die "找不到 WEB_DIR=${WEB_DIR}"
 [ -d "${LEGACY_DIR}" ] || [ -e "${SITE_ROOT}/current" ] || die "旧站点目录 ${LEGACY_DIR} 不存在，且未迁移过"
 
-LOCK_FILE="${LOCK_FILE:-/tmp/hk-movie-rebuild.lock}"
+LOCK_FILE="${LOCK_FILE:-${SITE_ROOT}/.rebuild.lock}"
 if [ "${MIGRATE_ALLOW_NON_ROOT:-0}" != 1 ]; then
   id "$SERVICE_USER" >/dev/null || die "找不到发布用户 $SERVICE_USER"
   # 由发布用户创建锁，避免 root 首次创建后定时任务无法打开。

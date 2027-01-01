@@ -19,6 +19,11 @@ const nextConfig: NextConfig = {
   // 详情页路径形如 /movie/xxx → 导出为 /movie/xxx.html
   trailingSlash: true,
 
+  experimental: {
+    webpackMemoryOptimizations: true,
+    ...(process.env.HKMOVIE_LOW_MEM === '1' ? { cpus: 1 } : {}),
+  },
+
   images: {
     // ★ 静态导出下没有 Node 服务端，next/image 的优化器无法运行，
     //   必须关掉（否则图片会 404）。

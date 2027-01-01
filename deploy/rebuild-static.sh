@@ -32,10 +32,15 @@
 #   图片必须先落 public/posters/ 再构建，否则同源海报会 404。
 set -euo pipefail
 
+APP_DIR="${APP_DIR:-/opt/hk-movie}"
+SITE_ROOT="${SITE_ROOT:-/home/web/hkmovie-site}"
 # ★ 串行锁：院线抓取与评分刷新共用本脚本，避免同时读写 data/ 或重建 out/。
 #   常规抓取立即放弃重复任务；每小时的评分刷新可设置 LOCK_WAIT_SEC 等待
 #   当前构建结束，LOCK_BUSY_EXIT=75 时若等不到会将本轮明确标记为失败。
-LOCK_FILE="${LOCK_FILE:-/tmp/hk-movie-rebuild.lock}"
+#   必须放在 SITE_ROOT 而非 /tmp：systemd 定时器启用了 PrivateTmp=true，
+#   放 /tmp 会导致定时任务与手动部署拿到两把不同的锁并双开构建。
+LOCK_FILE="${LOCK_FILE:-${SITE_ROOT}/.rebuild.lock}"
+mkdir -p "${SITE_ROOT}"
 LOCK_WAIT_SEC="${LOCK_WAIT_SEC:-0}"
 LOCK_BUSY_EXIT="${LOCK_BUSY_EXIT:-0}"
 # --rollback 是应急入口：锁被定时重建占用时默认等 60s（等不到以 75 明确失败），
@@ -413,7 +418,31 @@ export NEXT_PUBLIC_SITE_URL="${SITE_URL}"
 #   详见 lib/data.ts 里 POSTER_ORIGIN 的注释。
 #   未设置时为空 → lib/data.ts 回退到同源 /posters/*.webp，行为与之前完全一致。
 export NEXT_PUBLIC_POSTER_ORIGIN="${POSTER_ORIGIN:-}"
+_css_sha=""
+for _f in app/globals.css postcss.config.mjs tailwind.config.mjs next.config.ts; do
+  [ -f "${APP_DIR}/${_f}" ] && _css_sha+="$(sha256sum "${APP_DIR}/${_f}" | cut -d' ' -f1)"
+done
+_css_sha=$(printf '%s' "${_css_sha}" | sha256sum | cut -d' ' -f1)
+_css_stamp="${APP_DIR}/.next/.css-input-sha"
+if [ -d "${APP_DIR}/.next/cache" ] && [ "$(cat "${_css_stamp}" 2>/dev/null || echo "")" != "${_css_sha}" ]; then
+  echo "▶ 样式或构建配置已变更，清理 .next/cache 以免复用旧 CSS"
+  rm -rf "${APP_DIR}/.next/cache"
+fi
+_mem_total_kb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+_mem_avail_kb=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+if [ "${_mem_avail_kb}" -gt 0 ] && [ "${_mem_avail_kb}" -lt 358400 ]; then
+  echo "✖ 当前可用内存仅 $((_mem_avail_kb / 1024))MB（低于 350MB），中止构建以免拖垮系统" >&2
+  exit 1
+fi
+if [ "${_mem_total_kb}" -gt 0 ] && [ "${_mem_total_kb}" -le 3670016 ]; then
+  export NEXT_TELEMETRY_DISABLED=1
+  export HKMOVIE_LOW_MEM="${HKMOVIE_LOW_MEM:-1}"
+  export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=1024}"
+  echo "▶ 小内存保护已启用（MemTotal=$((_mem_total_kb / 1024))MB, MemAvailable=$((_mem_avail_kb / 1024))MB, ${NODE_OPTIONS}, HKMOVIE_LOW_MEM=${HKMOVIE_LOW_MEM}）"
+fi
 npm run build
+mkdir -p "${APP_DIR}/.next"
+printf '%s\n' "${_css_sha}" > "${_css_stamp}"
 echo "  HTML 页数: $(find out -name '*.html' | wc -l)"
 
 # ---------- 2.1 在发布父目录（同一文件系统）准备新版本 staging ----------
