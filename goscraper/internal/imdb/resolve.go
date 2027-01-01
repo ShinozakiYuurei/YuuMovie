@@ -34,6 +34,11 @@ type Client struct {
 // NewClient builds a client.
 func NewClient() *Client { return &Client{c: newClient()} }
 
+// Suggest exposes the raw suggestion endpoint for one query.
+func (cl *Client) Suggest(ctx context.Context, query string) ([]Candidate, error) {
+	return cl.c.Suggest(ctx, query)
+}
+
 // Resolve returns the candidates for a film, best first.
 //
 // Why a LIST and not one id: a reissue usually has TWO IMDb entries, the 1997
