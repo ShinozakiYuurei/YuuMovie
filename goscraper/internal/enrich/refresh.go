@@ -358,6 +358,12 @@ func mergeManual(previous *IMDb, refreshed IMDb, sameID bool) *IMDb {
 	if previous != nil {
 		*out = *previous
 	}
+	if !sameID {
+		// A re-pin points at a different film, so nothing carried over from
+		// the previous row describes it: not the candidates, not the miss
+		// flag, not the relaxed-year and fallback markers.
+		out = &IMDb{}
+	}
 	out.ID = refreshed.ID
 	if out.URL == nil {
 		out.URL = refreshed.URL
@@ -375,6 +381,12 @@ func mergeManual(previous *IMDb, refreshed IMDb, sameID bool) *IMDb {
 	if refreshed.QueriedWith != "" {
 		out.QueriedWith = refreshed.QueriedWith
 	} else {
+		out.QueriedWith = "manual"
+	}
+	if !sameID {
+		out.URL = refreshed.URL
+		out.Title = refreshed.Title
+		out.Cast = refreshed.Cast
 		out.QueriedWith = "manual"
 	}
 	if refreshed.Title != nil {
