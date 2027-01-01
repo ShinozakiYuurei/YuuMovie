@@ -76,6 +76,13 @@ const pool: Record<string, EnrichEntry> = {
   [ratedKey]: { key: ratedKey, imdb: ratedImdb, douban: ratedDouban },
 };
 
+const reviewedMovie = { ...fakeMovie('無名火', 'Without Remorse'), id: 'mcl-15146' };
+const reviewedPool = {
+  '無名火': { key: '無名火', movieIds: [reviewedMovie.id], douban: { queriedWith: 'verified', doubanId: '36809919' } },
+  'without remorse': { key: 'without remorse', douban: { doubanId: '3010409', rating: 5.7 } },
+};
+assert.equal(findEnrich([reviewedMovie], reviewedPool)?.douban?.doubanId, '36809919');
+assert.equal(enrichKey('《綠茵追夢者》蓄勢待發特別場'), '《綠茵追夢者》蓄勢待發');
 const picked = findEnrich(
   [
     fakeMovie('4DX 復仇者聯盟4：終局之戰 加碼重映 Infinity Vision', '4DX Avengers: Endgame Encore Infinity Vision'),
@@ -189,8 +196,15 @@ for (const g of getMovieGroups()) {
     for (const key of keys) {
       if (!key) continue;
       const hit = enrich[key];
+      if (hit?.douban?.queriedWith === 'verified' && !hit.movieIds?.includes(m.id)) continue;
       if (hit && !hits.includes(hit)) hits.push(hit);
     }
+  }
+  const reviewed = hits.filter(h => h.douban?.queriedWith === 'verified');
+  if (reviewed.length) {
+    assert.ok(reviewed.includes(findEnrich([...members.values()], enrich)!));
+    assert.equal(new Set(reviewed.map(h => h.douban?.doubanId)).size, 1);
+    continue;
   }
   const anyRated = hits.some((h) => enrichHasRating(h));
   const shown = findEnrich([...members.values()], enrich);

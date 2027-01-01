@@ -146,10 +146,11 @@ type Counts struct {
 
 // Cache is data/enrich.json.
 type Cache struct {
-	Version   int               `json:"version"`
-	UpdatedAt time.Time         `json:"updatedAt"`
-	Entries   map[string]*Entry `json:"entries"`
-	Counts    Counts            `json:"counts,omitempty"`
+	DoubanBudget subjectBudget     `json:"doubanBudget"`
+	Version      int               `json:"version"`
+	UpdatedAt    time.Time         `json:"updatedAt"`
+	Entries      map[string]*Entry `json:"entries"`
+	Counts       Counts            `json:"counts,omitempty"`
 }
 
 // Movie is the slice of data/movies.json this layer reads.
@@ -311,7 +312,7 @@ func buildPlan(movies []Movie) []*planItem {
 		year := yearOf(movie.OpeningDate)
 		item, seen := byKey[key]
 		if !seen {
-			item = &planItem{Key: key, NameZh: movie.NameZh, NameEn: movie.NameEn, Year: year, Cast: stringValue(movie.Cast)}
+			item = &planItem{MovieIDs: []string{movie.ID}, Key: key, NameZh: movie.NameZh, NameEn: movie.NameEn, Year: year, Cast: stringValue(movie.Cast)}
 			for _, name := range []string{movie.NameEn, movie.NameZh} {
 				if name != "" {
 					item.Queries = append(item.Queries, name)

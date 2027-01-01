@@ -45,22 +45,46 @@ const doubanPauseMin, doubanPauseMax = 250, 450
 
 const doubanIDPauseMin, doubanIDPauseMax = 900, 1300
 
+// Rolling request window shared through enrich.json, including failed attempts.
+type subjectBudget struct {
+	Attempts   []time.Time
+	RetryAfter time.Time
+}
+
+func (b *subjectBudget) reserve(now time.Time) bool {
+	if now.Before(b.RetryAfter) {
+		return false
+	}
+	for len(b.Attempts) > 0 && !b.Attempts[0].After(now.Add(-time.Hour)) {
+		b.Attempts = b.Attempts[1:]
+	}
+	if len(b.Attempts) >= 18 {
+		return false
+	}
+	b.Attempts = append(b.Attempts, now.UTC())
+	return true
+}
+
 type doubanIDRun struct {
-	subjects map[string]*douban.Subject
-	failures int
-	blocked  bool
+	budget        *subjectBudget
+	searches      int
+	searchBlocked bool
+	subjects      map[string]*douban.Subject
+	failures      int
+	blocked       bool
 }
 
 // Result is what a run reports back.
 type Result struct {
-	Planned        int
-	Work           int
-	Processed      int
-	IMDBHits       int
-	DoubanHits     int
-	DoubanChecked  int
-	DoubanDeferred int
-	Reused         int
+	Planned         int
+	Work            int
+	Processed       int
+	IMDBHits        int
+	DoubanHits      int
+	DoubanChecked   int
+	DoubanDeferred  int
+	DoubanPostponed int
+	Reused          int
 }
 
 // Runner performs one pass.
@@ -113,17 +137,6 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 	// its evidence, so an IMDb attempt made first would be deciding without half
 	// the input. The two live in separate try blocks because Douban being down
 	// must not stop IMDb.
-	doubanDegraded := false
-	if !opt.NoDouban && !opt.Dry && opt.DoubanSince.IsZero() {
-		found, err := r.douban.Resolve(ctx, probeZh, probeEn, 0, douban.MatchOptions{})
-		if err != nil || found == nil {
-			doubanDegraded = true
-		}
-		if doubanDegraded {
-			r.store.log("  douban interface looks rate limited (the probe found nothing); skipping searches and miss writes for this run")
-		}
-	}
-
 	r.store.log("enrichment: %d unique films | %d due | %d this run | %d reused",
 		len(plan), len(work), len(list), len(todo)-len(work))
 
@@ -143,8 +156,7 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 	}
 
 	result := Result{Planned: len(plan), Work: len(work)}
-	var doubanDone int
-	byID := &doubanIDRun{subjects: make(map[string]*douban.Subject)}
+	byID := &doubanIDRun{budget: &cache.DoubanBudget, subjects: make(map[string]*douban.Subject)}
 	start := time.Now()
 
 	if !opt.DoubanSince.IsZero() {
@@ -155,7 +167,7 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 			return result, ctx.Err()
 		}
 		row := r.processOne(ctx, cache, manual, item, now, opt,
-			&doubanDone, byID, &doubanDegraded, &result)
+			byID, &result)
 		if err := r.store.save(cache); err != nil {
 			return result, err
 		}
@@ -174,6 +186,9 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 		r.store.log("Douban by-ID limited: %d verified rows, %d deferred; retry oldest first next run", result.DoubanChecked, result.DoubanDeferred)
 	}
 
+	if !opt.NoDouban {
+		r.store.log("Douban subjects: %d attempts, %d checked, %d postponed by budget/backoff, %d searches", len(byID.subjects), result.DoubanChecked, result.DoubanPostponed, byID.searches)
+	}
 	r.store.log("done: %d films (IMDb new %d, reused %d; douban new %d) in %s",
 		result.Processed, result.IMDBHits, result.Reused, result.DoubanHits,
 		time.Since(start).Round(time.Second))
@@ -202,7 +217,7 @@ func (r *Runner) selectWork(todo []*planItem, cache *Cache, manual map[string]ma
 		var out []*planItem
 		for _, item := range todo {
 			row := cache.Entries[item.Key]
-			if row == nil {
+			if _, ok := reviewed(item); row == nil || (ok && !opt.NoDouban) {
 				out = append(out, item)
 				continue
 			}
@@ -251,7 +266,7 @@ func (r *Runner) selectWork(todo []*planItem, cache *Cache, manual map[string]ma
 
 	var out []*planItem
 	for _, item := range todo {
-		if needsWork(cache.Entries[item.Key], opt, now) {
+		if _, ok := reviewed(item); needsWork(cache.Entries[item.Key], opt, now) || (ok && !opt.NoDouban) {
 			out = append(out, item)
 		}
 	}

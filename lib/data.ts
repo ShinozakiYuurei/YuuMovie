@@ -1223,6 +1223,12 @@ export function enrichHasRating(e: EnrichEntry): boolean {
  *   实测「開畫日特典首場」notFound 排在前，整组详情链接退化成搜索。
  */
 export function findEnrich(list: Movie[], pool: Record<string, EnrichEntry>): EnrichEntry | null {
+  // A reviewed listing can intentionally lack a score or use search only.
+  // Do not let an English homonym with a score displace that decision.
+  for (const m of list) {
+    const hit = pool[enrichListingKey(m.nameZh, m.nameEn)];
+    if (hit?.douban?.queriedWith === 'verified' && hit.movieIds?.includes(m.id)) return hit;
+  }
   let firstMiss: EnrichEntry | null = null;
   let firstIdentified: EnrichEntry | null = null;
   for (const m of list) {
@@ -1233,7 +1239,7 @@ export function findEnrich(list: Movie[], pool: Record<string, EnrichEntry>): En
     for (const key of keys) {
       if (!key) continue;
       const hit = pool[key];
-      if (!hit) continue;
+      if (!hit || hit.douban?.queriedWith === 'verified') continue;
       if (enrichHasRating(hit)) return hit;
       if (hit.imdb?.imdbId || hit.douban?.doubanId) firstIdentified ??= hit;
       firstMiss ??= hit;

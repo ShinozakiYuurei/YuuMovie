@@ -89,7 +89,7 @@ func StageCompany(title string) string {
 	}
 }
 
-var metCompanyRe = regexp.MustCompile(`(?i)(^|[^a-z0-9])the\s+met([^a-z0-9]|$)`)
+var metCompanyRe = regexp.MustCompile(`(?i)(^|[^a-z0-9])the\s+met([^a-z0-9]|$)|[（(]\s*met\s+20\d{2}\s*[）)]`)
 var stageSeasonRe = regexp.MustCompile(`((?:19|20)[0-9]{2})(?:\s*[-–—]\s*((?:(?:19|20)[0-9]{2}|[0-9]{2})))?`)
 
 // StageSeason returns an explicit year or season range from a stage listing,

@@ -58,9 +58,17 @@ func (r *Runner) refreshDouban(
 	now time.Time,
 	opt Options,
 	byID *doubanIDRun,
-	searchBlocked bool,
 	result *Result,
 ) {
+	decision, verified := reviewed(item)
+	if verified {
+		decision.apply(row)
+		if decision.id == "" {
+			return
+		}
+	} else if row.Douban != nil && row.Douban.QueriedWith == "verified" {
+		row.Douban = nil
+	}
 	doubanAge := ageOf(doubanAt(row), now)
 	doubanFresh := row.Douban != nil && !row.Douban.NotFound && doubanAge <= int64(opt.DoubanRefreshDays)*day
 	doubanRetry := doubanMissCooling(row, now)
@@ -89,7 +97,7 @@ func (r *Runner) refreshDouban(
 	if row.Douban != nil && row.Douban.ID != "" {
 		notAFilm := !douban.IsMovieSubjectURL(row.Douban.URL)
 		wrongMatch := !douban.ListingMatch(item.NameZh, item.NameEn, item.Year, deref(row.Douban.Title), row.Douban.Year, imdbOriginalYear(row, item))
-		if notAFilm || wrongMatch {
+		if !verified && (notAFilm || wrongMatch) {
 			if !opt.DoubanSince.IsZero() {
 				result.DoubanDeferred++
 				r.store.log("  douban %s: the cached match needs revalidation before refreshing by ID", name)
@@ -102,7 +110,7 @@ func (r *Runner) refreshDouban(
 	}
 
 	if row.Douban != nil && row.Douban.ID != "" {
-		if opt.ForceRefresh || !doubanFresh {
+		if (opt.ForceRefresh || !doubanFresh) && (doubanAge >= (6*time.Hour).Milliseconds() || !opt.DoubanSince.IsZero() || len(opt.Only) > 0) {
 			r.refreshDoubanID(ctx, row.Douban, name, byID, result)
 		}
 		return
@@ -113,7 +121,7 @@ func (r *Runner) refreshDouban(
 
 	// An entry with no id is searched, and the volume is small and protected by the
 	// probe.
-	shouldSearch := !searchBlocked &&
+	shouldSearch := !byID.searchBlocked &&
 		((opt.ForceRefresh && (row.Douban == nil || row.Douban.ID == "") && !doubanRetry) ||
 			(!opt.ForceRefresh && (staleDouban || (!doubanFresh && !doubanRetry)) &&
 				(row.Douban == nil || row.Douban.ID == "")))
@@ -121,6 +129,16 @@ func (r *Runner) refreshDouban(
 		return
 	}
 
+	// Count actual searches, not by-ID refreshes, towards the probe interval.
+	if byID.searches%probeEvery == 0 {
+		probe, err := r.douban.Resolve(ctx, probeZh, probeEn, 0, douban.MatchOptions{})
+		if err != nil || probe == nil {
+			byID.searchBlocked = true
+			r.store.log("  douban search probe failed; suspending searches and miss writes")
+			return
+		}
+	}
+	byID.searches++
 	previous := row.Douban
 	matchOpt := douban.MatchOptions{IMDbOriginalYear: imdbOriginalYear(row, item), IMDbID: doubanFallbackID(row)}
 	if matchOpt.IMDbID != "" {
@@ -174,6 +192,10 @@ func (r *Runner) refreshDouban(
 func (r *Runner) refreshDoubanID(ctx context.Context, cached *Douban, name string, run *doubanIDRun, result *Result) {
 	subject, seen := run.subjects[cached.ID]
 	if !seen && !run.blocked {
+		if !run.budget.reserve(time.Now()) {
+			result.DoubanPostponed++
+			return
+		}
 		var err error
 		subject, err = r.douban.SubjectByID(ctx, cached.ID)
 		run.subjects[cached.ID] = subject
@@ -184,6 +206,7 @@ func (r *Runner) refreshDoubanID(ctx context.Context, cached *Douban, name strin
 			r.store.log("  douban %s: by-id refresh failed (%v)", name, err)
 			run.blocked = errors.Is(err, douban.ErrSubjectBlocked) || run.failures >= byIDDegradeAt
 			if run.blocked {
+				run.budget.RetryAfter = time.Now().UTC().Add(2 * time.Hour)
 				r.store.log("  douban: stopping by-id requests for this run; unchecked entries will be retried later")
 			}
 		}

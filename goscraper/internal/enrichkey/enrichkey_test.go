@@ -85,6 +85,8 @@ func TestStageCompanyAndListingKey(t *testing.T) {
 		{"Cinderella (Royal Danish Ballet)", "royal-danish-ballet"},
 		{"Swan Lake (Bolshoi Ballet)", "bolshoi-ballet"},
 		{"Carmen (The Met 2026)", "met"},
+		{"茶花女 (MET 2027)", "met"},
+		{"When Harry Met Sally", ""},
 		{"A Taxi Driver", ""},
 	}
 	for _, tc := range cases {
@@ -117,7 +119,7 @@ func TestStageCompanyParityJSON(t *testing.T) {
 		"Cinderella (Royal Danish Ballet)",
 		"Swan Lake (Bolshoi Ballet)",
 		"Carmen (The Met 2026)",
-		"A Taxi Driver",
+		"茶花女 (MET 2027)", "When Harry Met Sally", "A Taxi Driver",
 	}
 	goResults := make(map[string]string, len(titles))
 	for _, title := range titles {
