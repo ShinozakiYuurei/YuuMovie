@@ -215,11 +215,17 @@ func imdbOriginalYear(row *Entry, item *planItem) int {
 	if row.IMDb == nil || row.IMDb.NotFound || row.IMDb.ID == "" || row.IMDb.Year == 0 {
 		return 0
 	}
-	if item.Year != 0 && imdbYearDistance(row.IMDb.Year, item.Year) <= 1 {
+	if row.IMDb.QueriedWith != "manual" && item.Year != 0 && imdbYearDistance(row.IMDb.Year, item.Year) <= 1 {
 		return 0
 	}
 	if row.IMDb.Rating == nil {
 		return 0
+	}
+	if row.IMDb.QueriedWith == "manual" {
+		// A hand-pinned id was verified by a human, so its year is independent
+		// evidence without needing the candidate cross-check below. Classics
+		// re-released decades later otherwise fall outside the reissue window.
+		return row.IMDb.Year
 	}
 	for _, candidate := range row.IMDb.Candidates {
 		parts := strings.Split(candidate, ":")
