@@ -181,8 +181,11 @@ async function fetchBuffer(url) {
 /** 只处理仓库里真实用到的海报 URL */
 function collectPosterUrls() {
   const raw = JSON.parse(fs.readFileSync(MOVIES, 'utf8'));
+  const sources = JSON.parse(fs.readFileSync(path.join(ROOT, 'lib/poster-sources.json'), 'utf8'));
   const urls = new Set();
   for (const m of raw) {
+    const source = sources[m?.id];
+    if (source && !m.poster && m.nameZh?.startsWith(source.title)) urls.add(source.url);
     if (m && typeof m.poster === 'string' && /^https?:\/\//.test(m.poster)) urls.add(m.poster);
   }
   return [...urls];

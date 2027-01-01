@@ -1,12 +1,12 @@
 import { parsePlan, parseSeatRows } from './seat-plan';
 
-export type Snapshot = { plan: Omit<ReturnType<typeof parseSeatRows>, 'house'> & { house?: string }; at: number; refreshAt: number };
+export type Snapshot = { plan: Omit<ReturnType<typeof parseSeatRows>, 'house'> & { house?: string }; at: number; refreshAt: number; expiresAt: number; stale: boolean };
 const cache = new Map<string, Snapshot>();
 const pending = new Map<string, Promise<Snapshot>>();
 
 export function recent(path: string | null) {
   const item = path ? cache.get(path) : undefined;
-  return item && Date.now() - item.at < 60000 ? item : null;
+  return item && Date.now() < item.expiresAt ? item : null;
 }
 
 export function requestSeat(path: string): Promise<Snapshot> {
@@ -14,7 +14,7 @@ export function requestSeat(path: string): Promise<Snapshot> {
   if (hit && hit.refreshAt > Date.now()) return Promise.resolve(hit);
   const running = pending.get(path);
   if (running) return running;
-  const task = fetch(path, { credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(9500) })
+  const task = fetch(path, { credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(/^\/seat-plan\/(cineart|cgv)\//.test(path) ? 29000 : path.startsWith('/seat-plan/broadway/') ? 21000 : 15000) })
     .then(async response => {
       if (!response.ok) throw Error('Seat plan unavailable');
       const body = await response.text();
@@ -22,12 +22,15 @@ export function requestSeat(path: string): Promise<Snapshot> {
       const age = Number(response.headers.get('X-Seat-Age') || 0) + Number(response.headers.get('Age') || 0);
       const at = Date.now() - age * 1000;
       const refreshAt = at + Number(response.headers.get('X-Seat-TTL') || 30) * 1000;
-      const item = { plan, at, refreshAt };
+      const expiresAt = at + Number(response.headers.get('X-Seat-Max-Age') ?? 60) * 1000;
+      if (expiresAt <= Date.now()) throw Error('Expired plan');
+      const stale = response.headers.get('X-Seat-Cache')?.startsWith('STALE') || refreshAt <= Date.now();
+      const item = { plan, at, refreshAt, expiresAt, stale };
       cache.delete(path);
       if (cache.size >= 40) cache.delete(cache.keys().next().value!);
       cache.set(path, item);
       return item;
-    }).finally(() => pending.delete(path));
+    }).finally(() => { pending.delete(path); schedule(); });
   pending.set(path, task);
   return task;
 }
@@ -38,7 +41,10 @@ function restricted() {
 }
 
 export function warmSeat(path: string | null) {
-  if (path && !restricted() && pending.size < 3) void requestSeat(path).catch(() => {});
+  if (!path || document.hidden || restricted() || pending.size >= 2 || pending.has(path) || recent(path)) return;
+  if (budgetDelay()) return;
+  warmed.push(Date.now());
+  void requestSeat(path).catch(() => {});
 }
 
 // One observer for all cards. Only warm a few stationary, visible sessions per minute.
@@ -47,19 +53,29 @@ const visible = new Map<Element, string>();
 const paths = new WeakMap<Element, string>();
 let timer: number | undefined;
 let warmed: number[] = [];
+function budgetDelay() {
+  const now = Date.now();
+  warmed = warmed.filter(t => now - t < 60000);
+  return warmed.length >= 6 ? warmed[0] + 60000 - now : 0;
+}
+function schedule() {
+  window.clearTimeout(timer);
+  if (visible.size && !document.hidden && pending.size < 2) {
+    timer = window.setTimeout(pump, Math.max(350, budgetDelay()));
+  }
+}
 function pump() {
-  if (document.hidden || pending.size >= 2) return;
-  warmed = warmed.filter(t => Date.now() - t < 60000);
-  if (warmed.length >= 6) return;
+  if (budgetDelay()) return schedule();
+  if (document.hidden || pending.size >= 2 || restricted()) return;
   for (const [element, path] of visible) {
     visible.delete(element);
     if (recent(path) || pending.has(path)) continue;
-    warmed.push(Date.now());
     warmSeat(path);
-    if (visible.size) timer = window.setTimeout(pump, 450);
+    schedule();
     break;
   }
 }
+let observed = 0;
 export function observeSeat(element: Element, path: string) {
   if (restricted() || !('IntersectionObserver' in window)) return;
   observer ??= new IntersectionObserver(entries => {
@@ -68,14 +84,20 @@ export function observeSeat(element: Element, path: string) {
       if (entry.intersectionRatio >= 0.6 && key) visible.set(entry.target, key);
       else visible.delete(entry.target);
     }
-    window.clearTimeout(timer);
-    if (visible.size) timer = window.setTimeout(pump, 350);
+    schedule();
   }, { threshold: 0.6 });
+  if (++observed === 1) document.addEventListener('visibilitychange', schedule);
   paths.set(element, path);
   observer.observe(element);
   return () => {
     observer?.unobserve(element);
     visible.delete(element);
     paths.delete(element);
+    if (--observed === 0) {
+      document.removeEventListener('visibilitychange', schedule);
+      window.clearTimeout(timer);
+      observer?.disconnect();
+      observer = undefined;
+    }
   };
 }

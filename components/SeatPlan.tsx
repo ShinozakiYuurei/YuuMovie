@@ -61,23 +61,38 @@ export function SeatPlan({ row }: { row: ShowRow }) {
     if (!path) return;
     let active = true;
     let timer: number;
+    let expiry: number;
+    let busy = false;
+    const start = Date.parse(row.startAt);
+    function display(item: Snapshot) {
+      window.clearTimeout(expiry);
+      const remaining = Math.min(start, item.expiresAt) - Date.now();
+      if (remaining <= 0) { setSnapshot('error'); return; }
+      setSnapshot(item);
+      expiry = window.setTimeout(() => setSnapshot('error'), remaining);
+    }
     function refresh() {
+      if (busy || document.hidden) return;
+      busy = true;
       requestSeat(path!).then(item => {
         if (!active) return;
-        setSnapshot(item);
-        timer = window.setTimeout(() => { if (!document.hidden) refresh(); }, Math.max(5000, item.refreshAt - Date.now() + 500));
+        display(item);
+        timer = window.setTimeout(refresh, Math.max(5000, item.refreshAt - Date.now() + 500));
       }).catch(() => {
         if (!active) return;
         const previous = recent(path);
-        setSnapshot(previous ?? 'error');
-        if (previous) timer = window.setTimeout(refresh, 5000);
-      });
+        if (!previous) { setSnapshot('error'); return; }
+        display({ ...previous, stale: true });
+        timer = window.setTimeout(refresh, 5000);
+      }).finally(() => { busy = false; });
     }
-    function resume() { if (!document.hidden) { window.clearTimeout(timer); refresh(); } }
+    function resume() { window.clearTimeout(timer); refresh(); }
+    const prior = recent(path);
+    if (prior) display(prior);
     refresh();
     document.addEventListener('visibilitychange', resume);
-    return () => { active = false; window.clearTimeout(timer); document.removeEventListener('visibilitychange', resume); };
-  }, [path, attempt]);
+    return () => { active = false; window.clearTimeout(expiry); window.clearTimeout(timer); document.removeEventListener('visibilitychange', resume); };
+  }, [path, attempt, row.startAt]);
 
   if (row.source === 'lux') {
     return <p className={styles.note}>寶石戲院只設現場售票，由票房人手劃位。餘座請致電查詢。</p>;
@@ -101,6 +116,9 @@ export function SeatPlan({ row }: { row: ShowRow }) {
         </button>
         {result && open && <button type="button" onClick={() => setZoom(!zoom)}>{zoom ? '還原' : '放大'}</button>}
       </div>
+      {snapshot && snapshot !== 'error' && (snapshot.stale || Date.now() >= snapshot.refreshAt) && (
+        <div role="status" className={styles.warning}>暫顯示 {new Date(snapshot.at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Hong_Kong' })} 的座位資料，正在更新</div>
+      )}
       {result && <div className={styles.legend}>
         {(Object.keys(labels) as SeatState[]).filter(k => result.counts[k] || (!layoutOnly && (k === 'free' || k === 'sold'))).map(k => (
           <span key={k} className={styles[k]}><i aria-hidden />{labels[k]} <b>{result.counts[k]}</b></span>

@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -109,7 +108,7 @@ func load(ctx context.Context, source, cinema, show string) (plan, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return plan{}, missing
+		return plan{}, upstreamStatus(resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
 	if err != nil {
@@ -122,9 +121,9 @@ func load(ctx context.Context, source, cinema, show string) (plan, error) {
 }
 
 type entry struct {
-	at, expires time.Time
-	hits        int
-	data        []byte
+	at    time.Time
+	start time.Time
+	data  []byte
 }
 
 var mu sync.Mutex
@@ -143,6 +142,7 @@ func scheduled(path string) bool {
 			StartAt                         time.Time
 		}
 		if raw, err := os.ReadFile("data/shows.json"); err == nil && json.Unmarshal(raw, &shows) == nil {
+			previous, oldHouses := sessions, houses
 			sessions = map[string]time.Time{}
 			houses = map[string]string{}
 			for _, s := range shows {
@@ -151,9 +151,16 @@ func scheduled(path string) bool {
 				}
 				sessions["/seat-plan/"+s.Source+"/"+strings.TrimPrefix(s.CinemaID, s.Source+"-")+"/"+strings.TrimPrefix(s.ID, s.Source+"-")] = s.StartAt
 			}
+			for k, start := range previous {
+				if !start.Equal(sessions[k]) || (strings.HasPrefix(k, "/seat-plan/lumen/") && oldHouses["lumen-"+k[strings.LastIndex(k, "/")+1:]] != houses["lumen-"+k[strings.LastIndex(k, "/")+1:]]) {
+					delete(cache, k)
+					delete(demand, k)
+					delete(backoff, k)
+				}
+			}
 		}
 		for k, v := range cache {
-			if now.Sub(v.at) >= time.Minute || !sessions[k].After(now) {
+			if now.Sub(v.at) >= 5*time.Minute || !sessions[k].After(now) {
 				delete(cache, k)
 			}
 		}
@@ -167,137 +174,43 @@ type flight struct {
 }
 
 var flights = map[string]*flight{}
-var fetchPlan = func(ctx context.Context, source, cinema, show string) []byte {
+var fetchPlan = func(ctx context.Context, source, cinema, show string) ([]byte, error) {
 	if source == "mcl" {
 		req, err := http.NewRequestWithContext(ctx, "GET", "https://info.mclcinema.com/PreviewSeatPlan/SeatPlan?cinemaCode="+cinema+"&filmSessionId="+show+"&language=zh-TW", nil)
 		if err != nil {
-			return nil
+			return nil, err
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil
+			return nil, err
 		}
 		defer resp.Body.Close()
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-		if err != nil || resp.StatusCode != 200 || !bytes.Contains(body, []byte("seatplan")) || len(body) >= 2<<20 {
-			return nil
+		if resp.StatusCode != 200 {
+			return nil, upstreamStatus(resp.StatusCode)
 		}
-		return body
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Contains(body, []byte("seatplan")) || len(body) >= 2<<20 {
+			return nil, missing
+		}
+		return body, nil
 	}
 	p, err := load(ctx, source, cinema, show)
-	if err != nil || len(p.Areas) == 0 {
-		return nil
+	if err != nil {
+		return nil, err
 	}
-	b, _ := json.Marshal(p)
-	return b
+	if len(p.Areas) == 0 {
+		return nil, missing
+	}
+	return json.Marshal(p)
 }
 
-// Call with mu held. All waiters share one bounded upstream operation.
-func begin(path, source, cinema, show string) *flight {
-	if f := flights[path]; f != nil {
-		return f
-	}
-	if len(flights) >= 48 {
-		return nil
-	}
-	f := &flight{done: make(chan struct{})}
-	flights[path] = f
-	go func() {
-		defer func() { mu.Lock(); delete(flights, path); close(f.done); mu.Unlock() }()
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
-		case <-ctx.Done():
-			return
-		}
-		data := fetchPlan(ctx, source, cinema, show)
-		if len(data) == 0 {
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		now := time.Now()
-		start := sessions[path]
-		if !start.After(now) {
-			return
-		}
-		ttl := 45 * time.Second
-		if start.Sub(now) < 30*time.Minute {
-			ttl = 15 * time.Second
-		}
-		if len(cache) >= 128 {
-			var oldest string
-			for k, v := range cache {
-				if oldest == "" || v.at.Before(cache[oldest].at) {
-					oldest = k
-				}
-			}
-			delete(cache, oldest)
-		}
-		f.result = entry{at: now, expires: now.Add(ttl), data: data}
-		cache[path] = f.result
-	}()
-	return f
-}
-func serve(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Path
-	source, cinema, show := r.PathValue("source"), r.PathValue("cinema"), r.PathValue("show")
-	mu.Lock()
-	if !scheduled(path) {
-		mu.Unlock()
-		http.NotFound(w, r)
-		return
-	}
-	v := cache[path]
-	now := time.Now()
-	status := "HIT"
-	if now.Before(v.expires) {
-		v.hits++
-		cache[path] = v
-		if v.hits >= 2 && v.expires.Sub(now) < 6*time.Second && len(flights) < 3 {
-			begin(path, source, cinema, show)
-		}
-		mu.Unlock()
-	} else {
-		status = "MISS"
-		if flights[path] != nil {
-			status = "JOIN"
-		}
-		f := begin(path, source, cinema, show)
-		mu.Unlock()
-		if f == nil {
-			http.Error(w, "busy", 503)
-			return
-		}
-		select {
-		case <-r.Context().Done():
-			return
-		case <-f.done:
-			v = f.result
-		}
-		if v.data == nil {
-			http.Error(w, "unavailable", 502)
-			return
-		}
-	}
-	h := w.Header()
-	h.Set("Cache-Control", "private, no-store")
-	h.Set("X-Seat-Cache", status)
-	h.Set("X-Seat-Age", strconv.Itoa(int(time.Since(v.at)/time.Second)))
-	h.Set("X-Seat-TTL", strconv.Itoa(int(v.expires.Sub(v.at)/time.Second)))
-	h.Set("Content-Type", "application/json")
-	if source == "mcl" {
-		h.Set("Content-Type", "text/plain; charset=utf-8")
-		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
-		h.Set("X-Content-Type-Options", "nosniff")
-	}
-	w.Write(v.data)
-}
 func main() {
+	go warmPopular()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /seat-plan/{source}/{cinema}/{show}", serve)
-	server := http.Server{Addr: "127.0.0.1:18461", Handler: mux, ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 10 * time.Second}
+	server := http.Server{Addr: "127.0.0.1:18461", Handler: mux, ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 29 * time.Second}
 	log.Fatal(server.ListenAndServe())
 }

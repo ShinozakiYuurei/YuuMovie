@@ -147,6 +147,8 @@ function isLocalPoster(p: string): boolean {
  * 惰性读取（不是模块级常量）：readJson 定义在本文件下方，
  *   模块级求值会踩 TDZ。另外只需在 load() 里查一次表，本就无需提前。
  */
+import sources from './poster-sources.json';
+const posterSources: Record<string, { title: string; url: string }> = sources;
 let _posterManifest: Record<string, string> | null = null;
 
 function posterManifest(): Record<string, string> {
@@ -696,6 +698,11 @@ function load() {
   // 海报瘦身：只在载入时做一次，随后进缓存（不重复解析 URL）
   // 命中本地清单则改为同源 /posters/*.webp（见 slimPoster 注释）
   for (const m of movies) {
+    const source = posterSources[m.id];
+    if (!m.poster && source && m.nameZh?.startsWith(source.title)) m.poster = source.url;
+    // Don't request known missing festival images on every page load. A later
+    // successful build will pick them up from the manifest automatically.
+    if (m.poster && /^mcl-1513[56]$/.test(m.id) && m.poster.endsWith('/V-' + m.id.slice(4) + '.jpg') && !posterManifest()[m.poster]) m.poster = null;
     if (m.poster) m.poster = slimPoster(m.poster, 400);
   }
 

@@ -34,6 +34,7 @@
 .map { width: 100%; display: block; }
 .map text { text-anchor: middle; dominant-baseline: central; font: 600 15px system-ui, sans-serif; fill: var(--ink, var(--hkm-fg-muted)); }
 .map rect { fill: var(--fill); stroke: var(--line); }
+.warning { text-align: center; color: var(--hkm-fg); font-size: 12px; margin: 4px 0; }
 .caption { text-align: center; margin: 7px 0 9px; }
 @media (min-width: 640px) {
   .legend { margin: -32px 115px 0; min-height: 32px; }
