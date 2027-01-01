@@ -27,7 +27,7 @@ import { hallSpecsOf, sortSpecs, HALL_SPECS, specLabel, SPEC_GROUP_LABEL } from 
 import { fixedCinemaSpecs, guideCinemaSpecs } from './cinema-facilities';
 import { bookingFeeOf } from './booking-fee';
 import type { BookingFee } from './booking-fee';
-import { paymentMethodsOf, PAYMENT_LABEL, type PaymentMethod } from './cinema-payments';
+import { paymentFilterKeys, paymentMethodsOf, PAYMENT_FILTER_LABEL, type PaymentFilterKey, type PaymentMethod } from './cinema-payments';
 // 已開映場次的判定：與客戶端（components/CinemaShowtimes.tsx 等）共用同一份規則
 import { isLiveShow } from './live';
 import { countShowFacets } from './showtime-facets';
@@ -2001,7 +2001,7 @@ export function getCinemaFacets(rows: CinemaRow[]): CinemaFacets {
   const payCount = new Map<string, number>();
   for (const r of rows) {
     if (!r.paymentsVerified) continue;
-    for (const p of r.payments) payCount.set(p, (payCount.get(p) ?? 0) + 1);
+    for (const p of paymentFilterKeys(r.payments)) payCount.set(p, (payCount.get(p) ?? 0) + 1);
   }
 
   return {
@@ -2030,7 +2030,7 @@ export function getCinemaFacets(rows: CinemaRow[]): CinemaFacets {
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([value, c]) => ({
         value,
-        label: PAYMENT_LABEL[value as PaymentMethod] ?? value,
+        label: PAYMENT_FILTER_LABEL[value as PaymentFilterKey] ?? value,
         count: c,
       })),
   };
@@ -2239,12 +2239,12 @@ export function getFacets(rows: ShowRow[]): Facets {
   const verLabel = new Map<string, string>();
   for (const r of rows) if (!verLabel.has(r.versionKey)) verLabel.set(r.versionKey, r.versionLabel);
 
-  // 支付方式標籤：從 PAYMENT_LABEL 取
+  // 支付方式標籤：從 PAYMENT_FILTER_LABEL 取
   const payLabel = new Map<string, string>();
   for (const r of rows) {
     if (!r.cinemaPaymentsVerified) continue;
-    for (const p of r.cinemaPayments) {
-      if (!payLabel.has(p)) payLabel.set(p, PAYMENT_LABEL[p] ?? p);
+    for (const p of paymentFilterKeys(r.cinemaPayments)) {
+      if (!payLabel.has(p)) payLabel.set(p, PAYMENT_FILTER_LABEL[p] ?? p);
     }
   }
 

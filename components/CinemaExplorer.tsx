@@ -8,6 +8,7 @@ import { CinemaMapDialog, preloadLeaflet } from './CinemaMapDialog';
 import { CinemaGuideDialog } from './CinemaGuideDialog';
 import { CINEMA_GUIDES } from '@/lib/cinema-guides';
 import { CINEMA_COORD } from '@/lib/cinema-geo';
+import { paymentFilterKeys } from '@/lib/cinema-payments';
 import type { CinemaFacets, CinemaRow } from '@/lib/data';
 
 /**
@@ -65,7 +66,7 @@ export function CinemaExplorer({ rows, facets }: { rows: CinemaRow[]; facets: Ci
          *   勾了任何支付方式都不會命中它們 —— 這是刻意的：
          *   我們不知道它們收什麼，不能假裝它們支持（見 lib/cinema-payments.ts）。
          */
-        (payments.length === 0 || r.payments.some((x) => payments.includes(x)))
+        (payments.length === 0 || paymentFilterKeys(r.payments).some((x) => payments.includes(x)))
     );
   }, [rows, sources, specs, regions, districts, payments]);
 

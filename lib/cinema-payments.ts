@@ -73,11 +73,8 @@ export type PaymentMethod =
   | 'octopus'
   | 'jcb'
   | 'apple_pay'
-  | 'google_pay'
   | 'payme'
   | 'gift_card'       // 院線自家禮券/儲值卡
-  | 'eps'
-  | 'fps'
   | 'pps';
 
 export interface PaymentInfo {
@@ -105,13 +102,41 @@ export const PAYMENT_LABEL: Record<PaymentMethod, string> = {
   octopus: '八達通',
   jcb: 'JCB',
   apple_pay: 'Apple Pay',
-  google_pay: 'Google Pay',
   payme: 'PayMe',
   gift_card: '禮券卡',
-  eps: 'EPS',
-  fps: 'FPS',
   pps: 'PPS 網上繳費靈',
 };
+
+export type PaymentFilterKey =
+  | Exclude<PaymentMethod, 'gift_card' | 'alipay' | 'alipayhk' | 'wechat_pay' | 'wechat_pay_hk'>
+  | 'alipay_any'
+  | 'wechat_pay_any';
+
+export const PAYMENT_FILTER_LABEL: Record<PaymentFilterKey, string> = {
+  visa: 'Visa',
+  mastercard: 'MasterCard',
+  american_express: '美國運通',
+  unionpay: '銀聯',
+  alipay_any: 'AlipayHK / 支付寶',
+  wechat_pay_any: 'WeChat Pay / 微信支付',
+  paypal: 'PayPal',
+  octopus: '八達通',
+  jcb: 'JCB',
+  apple_pay: 'Apple Pay',
+  payme: 'PayMe',
+  pps: 'PPS 網上繳費靈',
+};
+
+export function paymentFilterKeys(methods: readonly PaymentMethod[]): PaymentFilterKey[] {
+  const keys = new Set<PaymentFilterKey>();
+  for (const method of methods) {
+    if (method === 'gift_card') continue;
+    if (method === 'alipay' || method === 'alipayhk') keys.add('alipay_any');
+    else if (method === 'wechat_pay' || method === 'wechat_pay_hk') keys.add('wechat_pay_any');
+    else keys.add(method);
+  }
+  return [...keys];
+}
 
 /**
  * 院線支付方式表

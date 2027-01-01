@@ -1,4 +1,5 @@
 import type { Facets, ShowRow } from './data';
+import { paymentFilterKeys } from './cinema-payments';
 
 /** 構建時產生選項、瀏覽時按日重算，兩處共用同一套計數規則。 */
 export function countShowFacets(rows: ShowRow[], regions: string[] = []) {
@@ -25,7 +26,7 @@ export function countShowFacets(rows: ShowRow[], regions: string[] = []) {
       add('districts', row.district);
     }
     if (row.cinemaPaymentsVerified) {
-      for (const payment of row.cinemaPayments) add('payments', payment);
+      for (const payment of paymentFilterKeys(row.cinemaPayments)) add('payments', payment);
     }
   }
   return counts;

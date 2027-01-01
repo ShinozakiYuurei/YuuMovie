@@ -4,8 +4,11 @@ import {
   getAllPaymentMethods,
   getVerifiedPaymentSources,
   isPaymentVerified,
+  paymentFilterKeys,
   paymentMethodsOf,
+  PAYMENT_FILTER_LABEL,
   PAYMENT_LABEL,
+  type PaymentFilterKey,
   type PaymentMethod,
 } from '../lib/cinema-payments';
 import { getCinemaFacets, getCinemaRows } from '../lib/data';
@@ -21,7 +24,9 @@ test('Sun Beam Whampoa uses only the methods explicitly listed in its website te
   assert.match(info.note, /不代表 App、票房或其他新光場地/);
   assert.ok(!info.methods.includes('alipayhk'));
   assert.ok(!info.methods.includes('apple_pay'));
-  assert.ok(!info.methods.includes('google_pay'));
+  assert.ok(!('google_pay' in PAYMENT_LABEL));
+  assert.ok(!('eps' in PAYMENT_LABEL));
+  assert.ok(!('fps' in PAYMENT_LABEL));
 });
 
 test('PayPal has a display label and is included exactly once in verified filters', () => {
@@ -93,25 +98,32 @@ test('Cinema list filter offers exactly the confirmed payment methods, counted p
   const rows = getCinemaRows();
   const facets = getCinemaFacets(rows);
 
-  // 1. 選項集合 = 已確認院線方式的並集（不多不少）
+  // 1. 選項集合 = 已確認院線方式經篩選歸併後的並集（不含禮券卡，兩地錢包合併）
   const expected = new Set<string>();
   for (const r of rows) {
     if (!r.paymentsVerified) continue;
-    for (const m of r.payments) expected.add(m);
+    for (const m of paymentFilterKeys(r.payments)) expected.add(m);
   }
+  assert.ok(!expected.has('gift_card'));
+  assert.ok(!expected.has('alipay'));
+  assert.ok(!expected.has('alipayhk'));
+  assert.ok(!expected.has('wechat_pay'));
+  assert.ok(!expected.has('wechat_pay_hk'));
+  assert.equal(PAYMENT_FILTER_LABEL.alipay_any, 'AlipayHK / 支付寶');
+  assert.equal(PAYMENT_FILTER_LABEL.wechat_pay_any, 'WeChat Pay / 微信支付');
   assert.deepEqual(
     [...new Set(facets.payments.map((o) => o.value))].sort(),
     [...expected].sort(),
   );
 
-  // 2. 每個選項的計數 = 已確認且支持該方式的戲院數
+  // 2. 每個選項的計數 = 已確認且支持該方式的戲院數（合併項按戲院去重）
   for (const o of facets.payments) {
     assert.equal(
       o.count,
-      rows.filter((r) => r.paymentsVerified && r.payments.includes(o.value as PaymentMethod)).length,
+      rows.filter((r) => r.paymentsVerified && paymentFilterKeys(r.payments).includes(o.value as PaymentFilterKey)).length,
       `${o.value} 的篩選計數應等於已確認且支持該方式的戲院數`,
     );
-    assert.equal(o.label, PAYMENT_LABEL[o.value as PaymentMethod], `${o.value} 應有可讀標籤`);
+    assert.equal(o.label, PAYMENT_FILTER_LABEL[o.value as PaymentFilterKey], `${o.value} 應有可讀標籤`);
   }
 
   // 3. 未確認院線不得被算進任何選項（否則等於宣稱它們支持）
@@ -120,7 +132,7 @@ test('Cinema list filter offers exactly the confirmed payment methods, counted p
   const unverifiedIds = new Set(unverified.map((r) => r.id));
   for (const o of facets.payments) {
     const counted = rows.filter(
-      (r) => r.paymentsVerified && r.payments.includes(o.value as PaymentMethod) && unverifiedIds.has(r.id),
+      (r) => r.paymentsVerified && paymentFilterKeys(r.payments).includes(o.value as PaymentFilterKey) && unverifiedIds.has(r.id),
     );
     assert.deepEqual(counted, [], `未確認院線不得計入 ${o.value}`);
   }

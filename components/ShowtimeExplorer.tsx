@@ -6,6 +6,7 @@ import { seatLevel, SEAT_STYLE, SEAT_NONE_STYLE } from '@/lib/seat';
 import { dayFacets } from '@/lib/showtime-facets';
 import { fromCompact } from '@/lib/compact';
 import { isLiveShow } from '@/lib/live';
+import { paymentFilterKeys } from '@/lib/cinema-payments';
 import { estimatedTotal } from '@/lib/showtime-options';
 import { FeeLine } from './FeeLine';
 import { observeSeat, warmSeat } from '@/lib/seat-cache';
@@ -354,7 +355,7 @@ export function ShowtimeExplorer({
         // 支付方式：行上帶的是戲院支持的支付方式列表，
         // 選中任一即匹配（OR）；未選則全部保留
         (sel.payments.length === 0 ||
-          (r.cinemaPaymentsVerified && r.cinemaPayments.some((p) => sel.payments.includes(p))))
+          (r.cinemaPaymentsVerified && paymentFilterKeys(r.cinemaPayments).some((p) => sel.payments.includes(p))))
     );
   }, [dayRows, sel]);
 
