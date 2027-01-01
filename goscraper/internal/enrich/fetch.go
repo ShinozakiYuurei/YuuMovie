@@ -291,6 +291,14 @@ func (r *Runner) fetchImdbByID(ctx context.Context, imdbID string, previous *IMD
 		return IMDb{}, err
 	}
 	out := IMDb{ID: imdbID, URL: imdb.URL(imdbID), QueriedWith: "manual"}
+	if previous != nil {
+		out.Title = previous.Title
+		out.Year = previous.Year
+		out.Cast = previous.Cast
+		if previous.QueriedWith != "" {
+			out.QueriedWith = previous.QueriedWith
+		}
+	}
 	if item == nil {
 		// A manual id is trusted without a listing, and the only way to know its
 		// year is to read it back. The Douban fallback keys on this year, and the
@@ -312,14 +320,6 @@ func (r *Runner) fetchImdbByID(ctx context.Context, imdbID string, previous *IMD
 			if out.Year != 0 {
 				break
 			}
-		}
-	}
-	if previous != nil {
-		out.Title = previous.Title
-		out.Year = previous.Year
-		out.Cast = previous.Cast
-		if previous.QueriedWith != "" {
-			out.QueriedWith = previous.QueriedWith
 		}
 	}
 	if rating != nil {

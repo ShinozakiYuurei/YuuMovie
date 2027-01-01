@@ -281,8 +281,13 @@ func TestNewIMDbEvidenceDuringDoubanCooldown(t *testing.T) {
 		t.Fatal("new evidence skipped")
 	}
 	row.Douban.MissIMDbID = row.IMDb.ID
+	row.Douban.MissIMDbYear = row.IMDb.Year
 	if needsWork(row, opt, now) || !doubanMissCooling(row, now) {
 		t.Fatal("repeated miss")
+	}
+	row.IMDb.Year = 2001
+	if doubanMissCooling(row, now) {
+		t.Fatal("year change ignored")
 	}
 	if doubanMissCooling(row, now.Add(8*24*time.Hour)) {
 		t.Fatal("expired cooldown")

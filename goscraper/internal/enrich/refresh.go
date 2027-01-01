@@ -30,7 +30,10 @@ func doubanMissCooling(row *Entry, now time.Time) bool {
 		return false
 	}
 	id := doubanFallbackID(row)
-	return id == "" || id == d.MissIMDbID
+	if id != d.MissIMDbID {
+		return false
+	}
+	return row.IMDb == nil || row.IMDb.Year == 0 || row.IMDb.Year == d.MissIMDbYear
 }
 
 // refreshDouban updates one film's Douban half.
@@ -160,7 +163,11 @@ func (r *Runner) refreshDouban(
 		return
 	}
 	if row.Douban == nil || row.Douban.NotFound || !douban.IsMovieSubjectURL(row.Douban.URL) {
-		row.Douban = &Douban{NotFound: true, MissIMDbID: matchOpt.IMDbID, At: time.Now().UTC()}
+		miss := &Douban{NotFound: true, MissIMDbID: matchOpt.IMDbID, At: time.Now().UTC()}
+		if matchOpt.IMDbID != "" {
+			miss.MissIMDbYear = matchOpt.IMDbYear
+		}
+		row.Douban = miss
 	}
 }
 

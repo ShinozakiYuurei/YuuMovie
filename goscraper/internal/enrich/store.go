@@ -100,6 +100,7 @@ type IMDb struct {
 // Douban is the Douban half of one film's record.
 type Douban struct {
 	MissIMDbID   string   `json:"missImdbId,omitempty"`
+	MissIMDbYear int      `json:"missImdbYear,omitempty"`
 	ID           string   `json:"doubanId,omitempty"`
 	URL          string   `json:"doubanUrl,omitempty"`
 	Title        *string  `json:"doubanTitle,omitempty"`
