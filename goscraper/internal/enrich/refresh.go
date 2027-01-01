@@ -349,6 +349,13 @@ func mergeManual(previous *IMDb, refreshed IMDb, sameID bool) *IMDb {
 	} else {
 		out.QueriedWith = "manual"
 	}
+	if refreshed.Title != nil {
+		out.Title = refreshed.Title
+	}
+	if refreshed.Year != 0 {
+		out.Year = refreshed.Year
+		out.Cast = refreshed.Cast
+	}
 	return out
 }
 
