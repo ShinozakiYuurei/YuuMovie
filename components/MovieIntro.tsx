@@ -409,50 +409,6 @@ export function MovieIntro({ group }: { group: MovieGroup }) {
               <Row label="演員">{a.cast.join('、')}</Row>
             )}
           </dl>
-
-          {/* 行动：只做「看场次」与官方入口，不做预告片 */}
-          <div className="mt-5 flex flex-wrap gap-2">
-            {group.totalShows > 0 && (
-              <a
-                href="#versions"
-                className="hkm-btn-ghost flex items-center gap-2 rounded-full px-5 py-2.5 text-sm"
-              >
-                {/*
-                 * ★ 2026-09-21 用户要求：把「查看 358 個場次」换成「图标 + 場次」。
-                 *
-                 * 图标用 Ticket（票券轮廓）—— 用户给的参考图是电影票/胶片风格，
-                 * Ticket 是最贴近的那个（候选对比见 components 里的提交说明：
-                 * film / clapperboard / popcorn / armchair / theater 都不如它贴切）。
-                 * 内联 SVG 而不装图标库：全站只此一处用图标，
-                 * 为它引入 lucide-react 会往首屏包里多加一个依赖。
-                 */}
-                <svg
-                  className="h-4 w-4 shrink-0"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden
-                >
-                  <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
-                  <path d="M13 5v2" />
-                  <path d="M13 17v2" />
-                  <path d="M13 11v2" />
-                </svg>
-                場次
-              </a>
-            )}
-            <a
-              href={group.primary.detailUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hkm-btn-ghost rounded-full px-5 py-2.5 text-sm"
-            >
-              院線原始頁面
-            </a>
-          </div>
         </div>
       </div>
 
