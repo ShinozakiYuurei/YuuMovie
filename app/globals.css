@@ -2753,6 +2753,7 @@ body {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  min-height: 2.6em;
   font-size: 0.95rem;
   font-weight: 700;
   line-height: 1.3;
@@ -2760,6 +2761,7 @@ body {
   color: var(--hkm-fg);
 }
 .hkm-card-bottom {
+  margin-top: auto;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
