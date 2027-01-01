@@ -90,3 +90,22 @@ func TestDoubanMatchEnrichAudit(t *testing.T) {
 	}
 	t.Logf("Checked %d Douban enrich entries from %s", checked, enrichPath)
 }
+
+func TestTranslatedFallback(t *testing.T) {
+	zh, en := "劇場版 百變小櫻之再見MAGIC咭", "Cardcaptor Sakura: The Sealed Card"
+	opt := MatchOptions{IMDbID: "tt0301083", IMDbYear: 2000, IMDbTitle: "劇場版 カードキャプターさくら 封印されたカード"}
+	q, i := listingQueries(zh, en, opt)
+	if q[0] != zh || !containsString(q[:i], en) || q[i] != opt.IMDbID || q[i+1] != opt.IMDbTitle || len(q) > maxQueries {
+		t.Fatal(q)
+	}
+	opt.FallbackOnly = true
+	opt.IMDbTitle = en
+	q, i = listingQueries(zh, en, opt)
+	if i != 0 || len(q) != 1 || q[0] != opt.IMDbID {
+		t.Fatal(q)
+	}
+	c := Card{Title: "魔卡少女樱剧场版：被封印的卡片", Year: "2000", ID: "3117778"}
+	if !uniqueYear([]Card{c}, 2000) || uniqueYear([]Card{c, c}, 2000) || uniqueYear([]Card{c}, 1999) || uniqueYear(nil, 2000) || pickListingCard([]Card{c}, zh, en, 2026, 2000) == nil {
+		t.Fatal("fallback identity check")
+	}
+}

@@ -99,6 +99,7 @@ type IMDb struct {
 
 // Douban is the Douban half of one film's record.
 type Douban struct {
+	MissIMDbID   string   `json:"missImdbId,omitempty"`
 	ID           string   `json:"doubanId,omitempty"`
 	URL          string   `json:"doubanUrl,omitempty"`
 	Title        *string  `json:"doubanTitle,omitempty"`
@@ -389,7 +390,7 @@ func needsWork(row *Entry, opt Options, now time.Time) bool {
 	doubanAge := ageOf(row.Douban.At, now)
 	doubanFresh := doubanAge <= int64(opt.DoubanRefreshDays)*day
 	if row.Douban.NotFound {
-		return !(fresh && doubanAge <= notFoundTTL)
+		return !(fresh && doubanMissCooling(row, now))
 	}
 	return !(fresh && doubanFresh)
 }

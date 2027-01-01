@@ -271,3 +271,20 @@ func TestCountEntries(t *testing.T) {
 
 // floatPtr returns a pointer to a rating.
 func floatPtr(v float64) *float64 { return &v }
+
+func TestNewIMDbEvidenceDuringDoubanCooldown(t *testing.T) {
+	now := time.Now()
+	rating := 7.7
+	row := &Entry{UpdatedAt: now, IMDb: &IMDb{ID: "tt0301083", Year: 2000, Rating: &rating}, Douban: &Douban{NotFound: true, At: now}}
+	opt := Options{RefreshDays: 1}
+	if !needsWork(row, opt, now) || doubanMissCooling(row, now) {
+		t.Fatal("new evidence skipped")
+	}
+	row.Douban.MissIMDbID = row.IMDb.ID
+	if needsWork(row, opt, now) || !doubanMissCooling(row, now) {
+		t.Fatal("repeated miss")
+	}
+	if doubanMissCooling(row, now.Add(8*24*time.Hour)) {
+		t.Fatal("expired cooldown")
+	}
+}

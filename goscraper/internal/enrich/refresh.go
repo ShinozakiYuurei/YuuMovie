@@ -3,6 +3,7 @@ package enrich
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +11,27 @@ import (
 	"github.com/ShinozakiYuurei/YuuMovie/goscraper/internal/douban"
 	"github.com/ShinozakiYuurei/YuuMovie/goscraper/internal/imdb"
 )
+
+var imdbSearchID = regexp.MustCompile("^tt[0-9]{7,10}$")
+
+func doubanFallbackID(row *Entry) string {
+	m := row.IMDb
+	if m == nil || m.NotFound || m.Rating == nil || m.Year <= 0 || !imdbSearchID.MatchString(m.ID) {
+		return ""
+	}
+	return m.ID
+}
+
+// IMDb runs after Douban. New evidence warrants one extra lookup during
+// the cooldown, without repeating the failed listing queries.
+func doubanMissCooling(row *Entry, now time.Time) bool {
+	d := row.Douban
+	if d == nil || !d.NotFound || ageOf(d.At, now) > notFoundTTL {
+		return false
+	}
+	id := doubanFallbackID(row)
+	return id == "" || id == d.MissIMDbID
+}
 
 // refreshDouban updates one film's Douban half.
 //
@@ -38,7 +60,7 @@ func (r *Runner) refreshDouban(
 ) {
 	doubanAge := ageOf(doubanAt(row), now)
 	doubanFresh := row.Douban != nil && !row.Douban.NotFound && doubanAge <= int64(opt.DoubanRefreshDays)*day
-	doubanRetry := row.Douban != nil && row.Douban.NotFound && doubanAge <= notFoundTTL
+	doubanRetry := doubanMissCooling(row, now)
 
 	// A cached entry can already be invalid, and refreshing it by id cannot save
 	// that: two kinds of dirt exist.
@@ -97,9 +119,13 @@ func (r *Runner) refreshDouban(
 	}
 
 	previous := row.Douban
-	found, err := r.douban.Resolve(ctx, item.NameZh, item.NameEn, item.Year, douban.MatchOptions{
-		IMDbOriginalYear: imdbOriginalYear(row, item),
-	})
+	matchOpt := douban.MatchOptions{IMDbOriginalYear: imdbOriginalYear(row, item), IMDbID: doubanFallbackID(row)}
+	if matchOpt.IMDbID != "" {
+		matchOpt.IMDbYear = row.IMDb.Year
+		matchOpt.IMDbTitle = deref(row.IMDb.Title)
+		matchOpt.FallbackOnly = previous != nil && previous.NotFound && doubanAge <= notFoundTTL
+	}
+	found, err := r.douban.Resolve(ctx, item.NameZh, item.NameEn, item.Year, matchOpt)
 	defer r.pause(doubanPauseMin, doubanPauseMax)
 	if err != nil {
 		r.store.log("  douban %s: %v", name, err)
@@ -134,7 +160,7 @@ func (r *Runner) refreshDouban(
 		return
 	}
 	if row.Douban == nil || row.Douban.NotFound || !douban.IsMovieSubjectURL(row.Douban.URL) {
-		row.Douban = &Douban{NotFound: true, At: time.Now().UTC()}
+		row.Douban = &Douban{NotFound: true, MissIMDbID: matchOpt.IMDbID, At: time.Now().UTC()}
 	}
 }
 

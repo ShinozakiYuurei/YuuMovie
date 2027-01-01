@@ -214,8 +214,7 @@ func (r *Runner) selectWork(todo []*planItem, cache *Cache, manual map[string]ma
 			}
 			imdbCooled := row.IMDb != nil && row.IMDb.NotFound &&
 				ageOf(row.UpdatedAt, now) <= notFoundTTL
-			doubanCooled := row.Douban != nil && row.Douban.NotFound &&
-				ageOf(row.Douban.At, now) <= notFoundTTL
+			doubanCooled := doubanMissCooling(row, now)
 			if !imdbCooled || !doubanCooled {
 				out = append(out, item)
 			}
@@ -238,7 +237,7 @@ func (r *Runner) selectWork(todo []*planItem, cache *Cache, manual map[string]ma
 			}
 			ag := ageOf(row.Douban.At, now)
 			if row.Douban.NotFound {
-				if ag > notFoundTTL {
+				if !doubanMissCooling(row, now) {
 					out = append(out, item)
 				}
 				continue

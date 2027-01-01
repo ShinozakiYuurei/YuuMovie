@@ -3,6 +3,7 @@ package douban
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -25,7 +26,10 @@ type MatchOptions struct {
 	Limit int
 	// IMDbOriginalYear is an independently matched IMDb premiere year for a
 	// reissue. Zero leaves the ordinary Douban year window in place.
-	IMDbOriginalYear int
+	IMDbOriginalYear  int
+	IMDbID, IMDbTitle string
+	IMDbYear          int
+	FallbackOnly      bool
 }
 
 // defaultDelay is the pause between searches.
@@ -42,6 +46,30 @@ func NewMatcher() *Matcher { return &Matcher{c: newClient()} }
 // SubjectByID reads one entry's score by id.
 func (m *Matcher) SubjectByID(ctx context.Context, id string) (*Subject, error) {
 	return m.c.SubjectByID(ctx, id)
+}
+
+// listingQueries returns the index where the stricter IMDb fallback begins.
+func listingQueries(zh, en string, opt MatchOptions) ([]string, int) {
+	base := ExpandQueries(zh, en)
+	if opt.IMDbID == "" || opt.IMDbYear == 0 {
+		return base, len(base)
+	}
+	extra := []string{opt.IMDbID}
+	title := strings.TrimSpace(opt.IMDbTitle)
+	if longEnough(title) && !containsString(base, title) {
+		extra = append(extra, title)
+	}
+	if opt.FallbackOnly {
+		return extra, 0
+	}
+	if len(base) > maxQueries-len(extra) {
+		base = base[:maxQueries-len(extra)]
+	}
+	return append(base, extra...), len(base)
+}
+
+func uniqueYear(cards []Card, year int) bool {
+	return len(cards) == 1 && year > 0 && ParseCard(cards[0]).DoubanYear == year
 }
 
 // Resolve finds the entry for a film.
@@ -61,16 +89,20 @@ func (m *Matcher) Resolve(ctx context.Context, zh, en string, year int, opt Matc
 	if delay <= 0 {
 		delay = defaultDelay
 	}
-	queries := ExpandQueries(zh, en)
+	queries, fallback := listingQueries(zh, en, opt)
 	if opt.Limit > 0 && len(queries) > opt.Limit {
 		queries = queries[:opt.Limit]
 	}
 
 	sawFailure := false
-	for _, query := range queries {
+	for i, query := range queries {
 		cards, err := m.c.Suggest(ctx, query)
 		if err != nil {
 			sawFailure = true
+			wait(ctx, delay)
+			continue
+		}
+		if i >= fallback && !uniqueYear(cards, opt.IMDbYear) {
 			wait(ctx, delay)
 			continue
 		}
